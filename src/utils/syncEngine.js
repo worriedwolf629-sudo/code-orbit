@@ -1,5 +1,7 @@
 import { supabase, isSupabaseConfigured } from './supabaseClient';
 import {
+  getAllSubjectsRaw,
+  getAllSnippetsRaw,
   putSubject,
   putSnippet,
   getSyncQueue,
@@ -8,21 +10,38 @@ import {
   setMeta,
   getDB
 } from './db';
+import {
+  isLocalSyncConfigured,
+  localSyncRequest,
+  subscribeLocalSyncEvents,
+  getDeviceId
+} from './localSyncClient';
 
 // Sync States: 'synced' | 'syncing' | 'offline' | 'error'
-let currentSyncStatus = !navigator.onLine
-  ? 'offline'
-  : isSupabaseConfigured
-  ? 'synced'
-  : 'offline';
+let currentSyncStatus = 'offline';
+let lastSyncError = '';
 
 const statusListeners = new Set();
 const dataChangeListeners = new Set();
 let realtimeChannel = null;
+let stopLocalEvents = null;
+let localRetryTimer = null;
 let syncInProgress = false;
+let syncPending = false;
+let initialized = false;
 
 export function getSyncStatus() {
   return currentSyncStatus;
+}
+
+export function getLastSyncError() {
+  return lastSyncError;
+}
+
+export function getActiveSyncMode() {
+  if (isLocalSyncConfigured()) return 'local';
+  if (isSupabaseConfigured && supabase) return 'cloud';
+  return 'none';
 }
 
 export function subscribeSyncStatus(callback) {
@@ -36,8 +55,9 @@ export function subscribeDataChanges(callback) {
   return () => dataChangeListeners.delete(callback);
 }
 
-function updateStatus(newStatus) {
+function updateStatus(newStatus, errMsg = '') {
   currentSyncStatus = newStatus;
+  lastSyncError = errMsg;
   statusListeners.forEach((fn) => {
     try {
       fn(newStatus);
@@ -57,8 +77,14 @@ function notifyDataChanged() {
   });
 }
 
+function parseMs(iso) {
+  if (!iso) return 0;
+  const ms = new Date(iso).getTime();
+  return Number.isNaN(ms) ? 0 : ms;
+}
+
 // -----------------------------------------------------------------------------
-// FORMAT MAPPERS (CamelCase JS <-> SnakeCase Postgres)
+// FORMAT MAPPERS (CamelCase JS <-> SnakeCase Postgres for optional Supabase)
 // -----------------------------------------------------------------------------
 
 function toDbSubject(s, userId) {
@@ -138,7 +164,153 @@ function fromDbSnippet(row) {
 }
 
 // -----------------------------------------------------------------------------
-// ONE-TIME LOCALSTORAGE MIGRATION
+// LOCAL LAN / USB SYNC (SQLite WAL + LWW + Tombstones + SSE)
+// -----------------------------------------------------------------------------
+
+async function runLocalSync() {
+  if (syncInProgress) {
+    syncPending = true;
+    return true;
+  }
+  syncInProgress = true;
+  syncPending = false;
+  updateStatus('syncing');
+
+  try {
+    const [subjects, snippets, queue] = await Promise.all([
+      getAllSubjectsRaw(),
+      getAllSnippetsRaw(),
+      getSyncQueue()
+    ]);
+
+    const hardDeleteItems = queue.filter((q) => q.action === 'delete' && q.data?.id);
+    const hardDeletes = hardDeleteItems.map((q) => ({
+      table: q.table,
+      id: q.data.id,
+      deleted_at: q.created_at || new Date().toISOString()
+    }));
+
+    const { data } = await localSyncRequest('/api/local-sync/sync', {
+      method: 'POST',
+      body: {
+        deviceId: getDeviceId(),
+        subjects,
+        snippets,
+        hardDeletes
+      },
+      timeoutMs: 6000
+    });
+
+    // Clear flushed queue items once server accepted the batch
+    for (const q of queue) {
+      await removeQueueItem(q.id);
+    }
+
+    const db = await getDB();
+    let localChanged = false;
+
+    // Apply server hard deletes locally
+    for (const hd of data.hardDeletes || []) {
+      if (hd.table !== 'subjects' && hd.table !== 'snippets') continue;
+      const existing = await db.get(hd.table, hd.id);
+      if (existing && parseMs(existing.updated_at) <= parseMs(hd.deleted_at)) {
+        await db.delete(hd.table, hd.id);
+        localChanged = true;
+      }
+    }
+
+    // Apply merged subjects with LWW
+    for (const rObj of data.subjects || []) {
+      if (!rObj?.id) continue;
+      const lObj = await db.get('subjects', rObj.id);
+      if (!lObj) {
+        await db.put('subjects', rObj);
+        localChanged = true;
+      } else {
+        const rTime = parseMs(rObj.updated_at);
+        const lTime = parseMs(lObj.updated_at);
+        if (rTime > lTime || (rTime === lTime && rObj.deleted_at && !lObj.deleted_at)) {
+          await db.put('subjects', rObj);
+          localChanged = true;
+        }
+      }
+    }
+
+    // Apply merged snippets with LWW
+    for (const rObj of data.snippets || []) {
+      if (!rObj?.id) continue;
+      const lObj = await db.get('snippets', rObj.id);
+      if (!lObj) {
+        await db.put('snippets', rObj);
+        localChanged = true;
+      } else {
+        const rTime = parseMs(rObj.updated_at);
+        const lTime = parseMs(lObj.updated_at);
+        if (rTime > lTime || (rTime === lTime && rObj.deleted_at && !lObj.deleted_at)) {
+          await db.put('snippets', rObj);
+          localChanged = true;
+        }
+      }
+    }
+
+    updateStatus('synced');
+    if (localChanged) {
+      notifyDataChanged();
+    }
+    return true;
+  } catch (err) {
+    if (err?.status === 401) {
+      updateStatus('error', err.message || 'Token rejected');
+    } else {
+      updateStatus('offline', err?.message || 'Laptop unreachable');
+    }
+    return false;
+  } finally {
+    syncInProgress = false;
+    if (syncPending) {
+      syncPending = false;
+      setTimeout(() => {
+        runLocalSync();
+      }, 60);
+    }
+  }
+}
+
+function setupLocalEventStream() {
+  if (stopLocalEvents) {
+    stopLocalEvents();
+    stopLocalEvents = null;
+  }
+  if (!isLocalSyncConfigured()) return;
+
+  const myId = getDeviceId();
+  stopLocalEvents = subscribeLocalSyncEvents(
+    (payload) => {
+      if (payload?.deviceId && payload.deviceId === myId) return;
+      runLocalSync();
+    },
+    () => {
+      updateStatus('error', 'Token rotated — re-pair with laptop');
+    }
+  );
+}
+
+export function refreshLocalSyncConnection() {
+  if (stopLocalEvents) {
+    stopLocalEvents();
+    stopLocalEvents = null;
+  }
+  if (isLocalSyncConfigured()) {
+    triggerSync().then((ok) => {
+      if (ok) setupLocalEventStream();
+    });
+  } else {
+    updateStatus('offline');
+  }
+}
+
+// -----------------------------------------------------------------------------
+// ONE-TIME LOCALSTORAGE MIGRATION (Supabase)
 // -----------------------------------------------------------------------------
 
 export async function checkAndRunMigration(user) {
@@ -151,7 +323,6 @@ export async function checkAndRunMigration(user) {
     const rawSnips = localStorage.getItem('codeorbit_snippets_v1');
 
     if (rawSubs || rawSnips) {
-      // 1. Create a safety backup in localStorage before migrating
       localStorage.setItem(
         'codeorbit_pre_migration_backup',
         JSON.stringify({
@@ -180,10 +351,19 @@ export async function checkAndRunMigration(user) {
 }
 
 // -----------------------------------------------------------------------------
-// CORE SYNC LOGIC (PUSH + PULL with Last-Write-Wins)
+// CORE SYNC ENTRYPOINT
 // -----------------------------------------------------------------------------
 
 export async function triggerSync() {
+  // Prefer local LAN / USB sync whenever paired or running in the desktop app
+  if (isLocalSyncConfigured()) {
+    const ok = await runLocalSync();
+    if (ok && !stopLocalEvents) {
+      setupLocalEventStream();
+    }
+    return ok;
+  }
+
   if (!navigator.onLine) {
     updateStatus('offline');
     return false;
@@ -198,7 +378,6 @@ export async function triggerSync() {
   const user = authData?.user;
 
   if (!user) {
-    // Unauthenticated: operating in local offline mode
     updateStatus('offline');
     return false;
   }
@@ -210,7 +389,6 @@ export async function triggerSync() {
   try {
     const db = await getDB();
 
-    // 1. PUSH: Flush local outbox queue
     const queue = await getSyncQueue();
     for (const item of queue) {
       if (item.table === 'subjects') {
@@ -234,7 +412,6 @@ export async function triggerSync() {
       }
     }
 
-    // 2. PULL: Fetch remote changes from Supabase
     const [remoteSubsRes, remoteSnipsRes] = await Promise.all([
       supabase.from('subjects').select('*'),
       supabase.from('snippets').select('*')
@@ -245,45 +422,37 @@ export async function triggerSync() {
 
     let localChanged = false;
 
-    // Merge Subjects with Last-Write-Wins (LWW)
-    const remoteSubs = remoteSubsRes.data || [];
-    for (const rRow of remoteSubs) {
+    for (const rRow of remoteSubsRes.data || []) {
       const rObj = fromDbSubject(rRow);
       const lObj = await db.get('subjects', rObj.id);
-
       if (!lObj) {
         await db.put('subjects', rObj);
         localChanged = true;
       } else {
-        const rTime = new Date(rObj.updated_at).getTime();
-        const lTime = new Date(lObj.updated_at).getTime();
+        const rTime = parseMs(rObj.updated_at);
+        const lTime = parseMs(lObj.updated_at);
         if (rTime > lTime) {
           await db.put('subjects', rObj);
           localChanged = true;
         } else if (lTime > rTime) {
-          // Local is newer, push to remote
           await supabase.from('subjects').upsert(toDbSubject(lObj, user.id));
         }
       }
     }
 
-    // Merge Snippets with Last-Write-Wins (LWW)
-    const remoteSnips = remoteSnipsRes.data || [];
-    for (const rRow of remoteSnips) {
+    for (const rRow of remoteSnipsRes.data || []) {
       const rObj = fromDbSnippet(rRow);
       const lObj = await db.get('snippets', rObj.id);
-
       if (!lObj) {
         await db.put('snippets', rObj);
         localChanged = true;
       } else {
-        const rTime = new Date(rObj.updated_at).getTime();
-        const lTime = new Date(lObj.updated_at).getTime();
+        const rTime = parseMs(rObj.updated_at);
+        const lTime = parseMs(lObj.updated_at);
         if (rTime > lTime) {
           await db.put('snippets', rObj);
           localChanged = true;
         } else if (lTime > rTime) {
-          // Local is newer, push to remote
           await supabase.from('snippets').upsert(toDbSnippet(lObj, user.id));
         }
       }
@@ -296,7 +465,7 @@ export async function triggerSync() {
     return true;
   } catch (err) {
     console.error('Sync failed:', err);
-    updateStatus('error');
+    updateStatus('error', err?.message || 'Cloud sync failed');
     return false;
   } finally {
     syncInProgress = false;
@@ -308,18 +477,45 @@ export async function triggerSync() {
 // -----------------------------------------------------------------------------
 
 export function initSyncEngine() {
-  // Listen for online / offline events
+  if (initialized) return;
+  initialized = true;
+
   window.addEventListener('online', () => {
     triggerSync();
   });
 
   window.addEventListener('offline', () => {
-    updateStatus('offline');
+    if (!isLocalSyncConfigured()) {
+      updateStatus('offline');
+    }
   });
 
-  // Supabase Auth listener
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && isLocalSyncConfigured()) {
+      triggerSync();
+    }
+  });
+
+  if (isLocalSyncConfigured()) {
+    triggerSync().then((ok) => {
+      if (ok) setupLocalEventStream();
+    });
+  }
+
+  // Background reconnect + safety poll (only fires when paired locally)
+  if (!localRetryTimer) {
+    localRetryTimer = setInterval(() => {
+      if (isLocalSyncConfigured() && document.visibilityState !== 'hidden') {
+        runLocalSync().then((ok) => {
+          if (ok && !stopLocalEvents) setupLocalEventStream();
+        });
+      }
+    }, 12000);
+  }
+
   if (isSupabaseConfigured && supabase) {
-    supabase.auth.onAuthStateChange(async (event, session) => {
+    supabase.auth.onAuthStateChange(async (_event, session) => {
+      if (isLocalSyncConfigured()) return;
       if (session?.user) {
         await checkAndRunMigration(session.user);
         setupRealtimeSubscription(session.user.id);
@@ -330,8 +526,8 @@ export function initSyncEngine() {
       }
     });
 
-    // Initial check
     supabase.auth.getUser().then(({ data }) => {
+      if (isLocalSyncConfigured()) return;
       if (data?.user) {
         checkAndRunMigration(data.user);
         setupRealtimeSubscription(data.user.id);
@@ -342,25 +538,16 @@ export function initSyncEngine() {
 }
 
 function setupRealtimeSubscription(_userId) {
-  if (realtimeChannel) return;
-  if (!supabase) return;
+  if (realtimeChannel || !supabase) return;
 
   realtimeChannel = supabase
     .channel('codeorbit-realtime-vault')
-    .on(
-      'postgres_changes',
-      { event: '*', schema: 'public', table: 'subjects' },
-      () => {
-        triggerSync();
-      }
-    )
-    .on(
-      'postgres_changes',
-      { event: '*', schema: 'public', table: 'snippets' },
-      () => {
-        triggerSync();
-      }
-    )
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'subjects' }, () => {
+      triggerSync();
+    })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'snippets' }, () => {
+      triggerSync();
+    })
     .subscribe();
 }
 

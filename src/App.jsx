@@ -29,6 +29,8 @@ import {
 import {
   initSyncEngine,
   triggerSync,
+  refreshLocalSyncConnection,
+  getActiveSyncMode,
   subscribeSyncStatus,
   subscribeDataChanges
 } from './utils/syncEngine';
@@ -276,12 +278,17 @@ export default function App() {
   };
 
   const handleManualSync = async () => {
+    const mode = getActiveSyncMode();
+    if (mode === 'none') {
+      setIsPhoneModalOpen(true);
+      return;
+    }
     const success = await triggerSync();
     if (success) {
-      showToast('Cloud sync complete');
+      showToast(mode === 'local' ? 'Synced with laptop vault' : 'Cloud sync complete');
       await reloadFromLocalDB();
     } else {
-      showToast('Offline — changes saved locally in IndexedDB');
+      showToast('Offline — changes saved locally');
     }
   };
 
@@ -398,9 +405,15 @@ export default function App() {
         />
       )}
 
-      {/* Phone Connect Modal */}
+      {/* Phone / Laptop Local Sync Modal */}
       {isPhoneModalOpen && (
         <PhoneConnectModal
+          syncStatus={syncStatus}
+          onManualSync={handleManualSync}
+          onSyncStateChanged={async () => {
+            refreshLocalSyncConnection();
+            await reloadFromLocalDB();
+          }}
           onClose={() => setIsPhoneModalOpen(false)}
           onShowToast={showToast}
         />

@@ -53,6 +53,11 @@ export async function getAllSubjects() {
   return all.filter((s) => !s.deleted_at);
 }
 
+export async function getAllSubjectsRaw() {
+  const db = await getDB();
+  return db.getAll('subjects');
+}
+
 export async function putSubject(subject, enqueueSync = true) {
   const db = await getDB();
   const now = new Date().toISOString();
@@ -103,6 +108,11 @@ export async function getAllSnippets() {
   const db = await getDB();
   const all = await db.getAll('snippets');
   return all.filter((s) => !s.deleted_at);
+}
+
+export async function getAllSnippetsRaw() {
+  const db = await getDB();
+  return db.getAll('snippets');
 }
 
 export async function getTrashSnippets() {
@@ -248,11 +258,13 @@ export async function seedIfEmpty(defaultSubjects = [], defaultSnippets = []) {
   const existingCount = await db.count('subjects');
 
   if (existingCount === 0) {
-    const now = new Date().toISOString();
+    // Use an old deterministic timestamp so untouched default samples never
+    // overwrite real user edits or deletes when syncing with another device.
+    const seedUpdatedAt = '2026-01-01T00:00:00.000Z';
     const subjectsToSeed = defaultSubjects.map((s) => ({
       ...s,
-      created_at: s.createdAt ? `${s.createdAt}T00:00:00.000Z` : now,
-      updated_at: now,
+      created_at: s.createdAt ? `${s.createdAt}T00:00:00.000Z` : seedUpdatedAt,
+      updated_at: seedUpdatedAt,
       deleted_at: null
     }));
 
@@ -260,8 +272,8 @@ export async function seedIfEmpty(defaultSubjects = [], defaultSnippets = []) {
       ...s,
       code: s.code || '',
       tags: Array.isArray(s.tags) ? s.tags : [],
-      created_at: s.createdAt ? `${s.createdAt}T00:00:00.000Z` : now,
-      updated_at: now,
+      created_at: s.createdAt ? `${s.createdAt}T00:00:00.000Z` : seedUpdatedAt,
+      updated_at: seedUpdatedAt,
       deleted_at: null
     }));
 

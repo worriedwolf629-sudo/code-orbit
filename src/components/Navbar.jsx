@@ -54,7 +54,7 @@ export default function Navbar({
   const getSyncBadge = () => {
     switch (syncStatus) {
       case 'synced':
-        return { dotColor: 'var(--accent)', label: 'Synced', title: 'Synced with cloud' };
+        return { dotColor: 'var(--accent)', label: 'Synced', title: 'Synced live' };
       case 'syncing':
         return { dotColor: '#f59e0b', label: 'Syncing', title: 'Synchronizing...' };
       case 'error':
@@ -64,7 +64,7 @@ export default function Navbar({
         return {
           dotColor: 'var(--text-dim)',
           label: user ? 'Offline' : 'Local',
-          title: user ? 'Offline (cached locally)' : 'Saved locally on device'
+          title: user ? 'Offline (cached locally)' : 'Saved locally — tap to pair laptop/phone'
         };
     }
   };
@@ -434,7 +434,7 @@ export default function Navbar({
                   >
                     <span style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                       <Smartphone size={16} color="var(--text-body)" />
-                      <span>Open on Phone Link</span>
+                      <span>Sync & Pair</span>
                     </span>
                   </button>
                 </div>
