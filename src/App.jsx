@@ -35,6 +35,7 @@ import {
   subscribeDataChanges
 } from './utils/syncEngine';
 import { recordChangeAndCheckAutoBackup } from './utils/backupService';
+import { cleanPastedContent } from './utils/clipboardClean';
 import { supabase } from './utils/supabaseClient';
 
 export default function App() {
@@ -129,6 +130,51 @@ export default function App() {
       unsubData();
     };
   }, [reloadFromLocalDB]);
+
+  // Global ChatGPT LaTeX & invisible-character paste cleaner for text inputs/textareas
+  useEffect(() => {
+    const handleGlobalPaste = (e) => {
+      const el = e.target;
+      if (!el || el.closest?.('.cm-editor')) return;
+      if (el.getAttribute?.('data-raw-paste') === 'true') return;
+      const tag = (el.tagName || '').toLowerCase();
+      if (tag !== 'input' && tag !== 'textarea') return;
+      if (tag === 'input') {
+        const type = (el.type || 'text').toLowerCase();
+        if (type === 'password' || type === 'email' || type === 'url' || type === 'number') return;
+      }
+      const raw = e.clipboardData?.getData('text/plain');
+      if (!raw) return;
+      const cleaned = cleanPastedContent(raw, { mode: 'prose' });
+      if (!cleaned.changed) return;
+
+      e.preventDefault();
+      const start = el.selectionStart ?? el.value.length;
+      const end = el.selectionEnd ?? el.value.length;
+      let insertText = cleaned.text;
+      if (tag === 'input') {
+        insertText = insertText.replace(/\n+/g, ' ');
+      }
+      const nextValue = el.value.slice(0, start) + insertText + el.value.slice(end);
+      const proto = tag === 'textarea' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+      const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+      if (setter) {
+        setter.call(el, nextValue);
+      } else {
+        el.value = nextValue;
+      }
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      const nextCaret = start + insertText.length;
+      try {
+        el.setSelectionRange(nextCaret, nextCaret);
+      } catch {
+        // ignore selection errors on unsupported input types
+      }
+      showToast('Cleaned ChatGPT formatting');
+    };
+    document.addEventListener('paste', handleGlobalPaste);
+    return () => document.removeEventListener('paste', handleGlobalPaste);
+  }, []);
 
   // Ensure active subject always points to a valid subject
   useEffect(() => {

@@ -647,6 +647,7 @@ export default function PhoneConnectModal({
                 <div style={labelStyle}>Paste Pair Link (from Laptop)</div>
                 <input
                   type="text"
+                  data-raw-paste="true"
                   value={pairLink}
                   onChange={(e) => handlePairLinkChange(e.target.value)}
                   placeholder="codeorbit://pair?url=..."
@@ -686,6 +687,7 @@ export default function PhoneConnectModal({
                 </div>
                 <input
                   type="text"
+                  data-raw-paste="true"
                   value={serverUrl}
                   onChange={(e) => setServerUrl(e.target.value)}
                   placeholder="http://10.248.56.135:43821"
@@ -697,6 +699,7 @@ export default function PhoneConnectModal({
                 <div style={labelStyle}>Pairing Token</div>
                 <input
                   type="text"
+                  data-raw-paste="true"
                   value={tokenInput}
                   onChange={(e) => setTokenInput(e.target.value)}
                   placeholder="Paste token from laptop app"

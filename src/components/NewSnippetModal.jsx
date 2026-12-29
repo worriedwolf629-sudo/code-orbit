@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { X, Clipboard, Check, AlertTriangle } from 'lucide-react';
 import { SUPPORTED_LANGUAGES, getLanguageLabel } from '../utils/syntaxHighlight';
 import { detectLanguage, normalizeLanguage } from '../utils/languageDetect';
+import { cleanPastedContent } from '../utils/clipboardClean';
 import { checkSnippetSize, validateOrRepairSnippet } from '../utils/schema';
 import CodeEditor from './CodeEditor';
 
@@ -46,19 +47,27 @@ export default function NewSnippetModal({
 
   const handlePasteFromClipboard = async () => {
     try {
-      const text = await navigator.clipboard.readText();
-      if (text) {
+      const raw = await navigator.clipboard.readText();
+      if (raw) {
+        const cleaned = cleanPastedContent(raw, { mode: 'code' });
+        const text = cleaned.text;
         setCode(text);
         if (!manualLangOverride) {
-          const detected = detectLanguage(text);
+          const detected = cleaned.fencedLanguage
+            ? normalizeLanguage(cleaned.fencedLanguage)
+            : detectLanguage(text);
           if (detected !== 'plaintext') {
             setLanguage(detected);
             setDetectedBadge(`Auto: ${getLanguageLabel(detected)}`);
-            onShowToast(`Pasted · detected ${getLanguageLabel(detected)}`);
+            onShowToast(
+              cleaned.changed
+                ? `Pasted & cleaned · detected ${getLanguageLabel(detected)}`
+                : `Pasted · detected ${getLanguageLabel(detected)}`
+            );
             return;
           }
         }
-        onShowToast('Pasted from clipboard');
+        onShowToast(cleaned.changed ? 'Pasted & cleaned ChatGPT formatting' : 'Pasted from clipboard');
       } else {
         onShowToast('Clipboard is empty');
       }
@@ -391,6 +400,7 @@ export default function NewSnippetModal({
               onChange={setCode}
               language={language}
               onDetectLanguage={handleLanguageDetected}
+              onPasteCleaned={() => onShowToast('Cleaned ChatGPT formatting')}
               placeholder="// Paste or write your code here..."
               minHeight="220px"
               maxHeight="380px"

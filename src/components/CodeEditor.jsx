@@ -18,6 +18,7 @@ import {
 import { tags as t } from '@lezer/highlight';
 import { CODE_PALETTE } from '../utils/codeOrbitTheme';
 import { detectLanguage, normalizeLanguage } from '../utils/languageDetect';
+import { cleanPastedContent } from '../utils/clipboardClean';
 import { getFontStack, useReadingPrefs } from '../utils/readingPrefs';
 
 const codeOrbitEditorTheme = EditorView.theme(
@@ -200,6 +201,7 @@ export default function CodeEditor({
   onChange,
   language = 'java',
   onDetectLanguage = null,
+  onPasteCleaned = null,
   placeholder = '// Paste or write your code here...',
   minHeight = '240px',
   maxHeight = '440px',
@@ -213,6 +215,7 @@ export default function CodeEditor({
   const wrapCompartmentRef = useRef(new Compartment());
   const onChangeRef = useRef(onChange);
   const onDetectRef = useRef(onDetectLanguage);
+  const onPasteCleanedRef = useRef(onPasteCleaned);
 
   useEffect(() => {
     onChangeRef.current = onChange;
@@ -221,6 +224,10 @@ export default function CodeEditor({
   useEffect(() => {
     onDetectRef.current = onDetectLanguage;
   }, [onDetectLanguage]);
+
+  useEffect(() => {
+    onPasteCleanedRef.current = onPasteCleaned;
+  }, [onPasteCleaned]);
 
   // Mount CodeMirror once
   useEffect(() => {
@@ -250,13 +257,28 @@ export default function CodeEditor({
           }
         }),
         EditorView.domEventHandlers({
-          paste(event) {
-            const pasted = event.clipboardData?.getData('text/plain');
-            if (pasted && pasted.trim().length >= 8 && onDetectRef.current) {
-              const detected = detectLanguage(pasted);
-              if (detected && detected !== 'plaintext') {
-                onDetectRef.current(detected);
+          paste(event, view) {
+            const raw = event.clipboardData?.getData('text/plain');
+            if (!raw) return false;
+            const cleaned = cleanPastedContent(raw, { mode: 'code' });
+            const textToInsert = cleaned.changed ? cleaned.text : raw;
+
+            if (onDetectRef.current) {
+              const langHint = cleaned.fencedLanguage
+                ? normalizeLanguage(cleaned.fencedLanguage)
+                : textToInsert.trim().length >= 8
+                ? detectLanguage(textToInsert)
+                : 'plaintext';
+              if (langHint && langHint !== 'plaintext') {
+                onDetectRef.current(langHint);
               }
+            }
+
+            if (cleaned.changed) {
+              event.preventDefault();
+              view.dispatch(view.state.replaceSelection(cleaned.text));
+              onPasteCleanedRef.current?.(cleaned.reasons);
+              return true;
             }
             return false;
           }

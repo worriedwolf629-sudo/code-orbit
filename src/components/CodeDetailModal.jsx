@@ -638,6 +638,7 @@ export default function CodeDetailModal({
                 onChange={setEditCode}
                 language={editLanguage}
                 onDetectLanguage={handleLanguageDetected}
+                onPasteCleaned={() => onShowToast?.('Cleaned ChatGPT formatting')}
                 placeholder="// Paste or write your code here..."
                 minHeight="300px"
                 maxHeight="540px"
