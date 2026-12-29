@@ -10,6 +10,7 @@ import DarkSelect from './DarkSelect';
 export default function NewSnippetModal({
   subjects,
   activeSubjectId,
+  initialChapter = '',
   currentSnippetsCount,
   onClose,
   onCreateSnippet,
@@ -18,6 +19,7 @@ export default function NewSnippetModal({
   const [selectedSubjectId, setSelectedSubjectId] = useState(
     activeSubjectId || (subjects[0] && subjects[0].id)
   );
+  const [chapter, setChapter] = useState(initialChapter || '');
   const [title, setTitle] = useState('');
   const [code, setCode] = useState('');
   const [language, setLanguage] = useState('java');
@@ -113,6 +115,7 @@ export default function NewSnippetModal({
     const rawSnippet = {
       id: `snip-${Date.now()}`,
       subjectId: selectedSubjectId,
+      chapter: chapter.trim(),
       title: title.trim(),
       code: code,
       language: resolvedLang,
@@ -250,7 +253,10 @@ export default function NewSnippetModal({
               <DarkSelect
                 ariaLabel="Subject"
                 value={selectedSubjectId}
-                onChange={(val) => setSelectedSubjectId(val)}
+                onChange={(val) => {
+                  setSelectedSubjectId(val);
+                  setChapter('');
+                }}
                 options={subjects.map((sub) => ({ value: sub.id, label: sub.name }))}
               />
             </div>
@@ -285,6 +291,39 @@ export default function NewSnippetModal({
               />
             </div>
           </div>
+
+          {/* Chapter selector (if subject has chapters or one was pre-selected) */}
+          {(() => {
+            const targetSub = subjects.find((s) => s.id === selectedSubjectId);
+            const chList = Array.from(
+              new Set([...(Array.isArray(targetSub?.chapters) ? targetSub.chapters : []), ...(chapter ? [chapter] : [])])
+            ).filter(Boolean);
+            if (chList.length === 0) return null;
+            return (
+              <div>
+                <label
+                  style={{
+                    display: 'block',
+                    fontSize: '12px',
+                    fontWeight: 500,
+                    color: 'var(--text-dim)',
+                    marginBottom: '6px'
+                  }}
+                >
+                  Chapter (optional)
+                </label>
+                <DarkSelect
+                  ariaLabel="Chapter"
+                  value={chapter}
+                  onChange={(val) => setChapter(val)}
+                  options={[
+                    { value: '', label: 'None (General)' },
+                    ...chList.map((ch) => ({ value: ch, label: ch }))
+                  ]}
+                />
+              </div>
+            );
+          })()}
 
           {/* Heading / Title */}
           <div>

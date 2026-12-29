@@ -13,6 +13,7 @@ export const SubjectZodSchema = z.object({
   description: z.string().default(''),
   color: z.string().default('#2dd4bf'),
   icon: z.string().default('Boxes'),
+  chapters: z.array(z.string()).default([]),
   created_at: z.string().default(() => new Date().toISOString()),
   updated_at: z.string().default(() => new Date().toISOString()),
   deleted_at: z.string().nullable().default(null)
@@ -21,6 +22,7 @@ export const SubjectZodSchema = z.object({
 export const SnippetZodSchema = z.object({
   id: z.string().min(1),
   subjectId: z.string().min(1),
+  chapter: z.string().default(''),
   serialNumber: z.number().int().default(1),
   title: z.string().min(1).default('Untitled Snippet'),
   language: z.string().default('java'),
@@ -65,6 +67,7 @@ export function validateOrRepairSubject(raw) {
     description: typeof raw.description === 'string' ? raw.description : '',
     color: typeof raw.color === 'string' ? raw.color : '#2dd4bf',
     icon: typeof raw.icon === 'string' ? raw.icon : 'Boxes',
+    chapters: Array.isArray(raw.chapters) ? raw.chapters.filter((c) => typeof c === 'string' && c.trim()) : [],
     created_at: raw.created_at || (raw.createdAt ? `${raw.createdAt}T00:00:00.000Z` : new Date().toISOString()),
     updated_at: raw.updated_at || new Date().toISOString(),
     deleted_at: raw.deleted_at || null
@@ -108,6 +111,7 @@ export function validateOrRepairSnippet(raw, defaultSubjectId = 'sub-dsa') {
   const result = SnippetZodSchema.safeParse({
     id: raw.id || `snip-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     subjectId: raw.subjectId || defaultSubjectId,
+    chapter: typeof raw.chapter === 'string' ? raw.chapter.trim() : '',
     serialNumber: typeof raw.serialNumber === 'number' ? raw.serialNumber : parseInt(raw.serialNumber, 10) || 1,
     title: typeof raw.title === 'string' && raw.title.trim() ? raw.title.trim() : 'Untitled Snippet',
     language: typeof raw.language === 'string' ? raw.language : 'java',
@@ -167,6 +171,7 @@ export function migrateSnippetSchema(snippet) {
   if (version < 1) {
     // Migration from v0
     item.schemaVersion = 1;
+    item.chapter = typeof item.chapter === 'string' ? item.chapter : '';
     item.tags = Array.isArray(item.tags) ? item.tags : [];
     item.code = typeof item.code === 'string' ? item.code : '';
     item.deleted_at = item.deleted_at || null;

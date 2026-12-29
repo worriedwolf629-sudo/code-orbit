@@ -92,6 +92,7 @@ export default function CodeDetailModal({
   const [editLanguage, setEditLanguage] = useState('java');
   const [editNotes, setEditNotes] = useState('');
   const [editSerial, setEditSerial] = useState(1);
+  const [editChapter, setEditChapter] = useState('');
   const [editTags, setEditTags] = useState('');
   const [editTimeComplexity, setEditTimeComplexity] = useState('');
   const [editSpaceComplexity, setEditSpaceComplexity] = useState('');
@@ -112,6 +113,7 @@ export default function CodeDetailModal({
       setEditLanguage(normalizeLanguage(snippet.language || 'java'));
       setEditNotes(snippet.notes || '');
       setEditSerial(snippet.serialNumber || 1);
+      setEditChapter(snippet.chapter || '');
       setEditTags(Array.isArray(snippet.tags) ? snippet.tags.join(', ') : '');
       setEditTimeComplexity(snippet.time_complexity || '');
       setEditSpaceComplexity(snippet.space_complexity || '');
@@ -308,6 +310,7 @@ export default function CodeDetailModal({
         code: editCode,
         language: normalizeLanguage(editLanguage),
         notes: editNotes.trim(),
+        chapter: editChapter.trim(),
         serialNumber: parseInt(editSerial, 10) || snippet.serialNumber,
         tags: parsedTags,
         time_complexity: editTimeComplexity.trim(),
@@ -657,6 +660,25 @@ export default function CodeDetailModal({
               </div>
             </div>
 
+            {((Array.isArray(subject?.chapters) && subject.chapters.length > 0) || editChapter) && (
+              <div>
+                <label style={editLabelStyle}>Chapter</label>
+                <DarkSelect
+                  ariaLabel="Chapter"
+                  value={editChapter}
+                  onChange={(val) => setEditChapter(val)}
+                  options={[
+                    { value: '', label: 'None (General)' },
+                    ...Array.from(
+                      new Set([...(Array.isArray(subject?.chapters) ? subject.chapters : []), ...(editChapter ? [editChapter] : [])])
+                    )
+                      .filter(Boolean)
+                      .map((ch) => ({ value: ch, label: ch }))
+                  ]}
+                />
+              </div>
+            )}
+
             <div>
               <label style={editLabelStyle}>Code</label>
               <CodeEditor
@@ -986,6 +1008,12 @@ export default function CodeDetailModal({
                     <dt>Subject</dt>
                     <dd>{subject?.name || '—'}</dd>
                   </div>
+                  {snippet.chapter && (
+                    <div className="cv-detail-row">
+                      <dt>Chapter</dt>
+                      <dd>{snippet.chapter}</dd>
+                    </div>
+                  )}
                   <div className="cv-detail-row">
                     <dt>Serial number</dt>
                     <dd className="is-mono">#{paddedSerial}</dd>

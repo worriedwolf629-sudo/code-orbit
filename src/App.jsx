@@ -57,6 +57,7 @@ export default function App() {
   // Modals
   const [selectedSnippet, setSelectedSnippet] = useState(null);
   const [isNewSnippetModalOpen, setIsNewSnippetModalOpen] = useState(false);
+  const [newSnippetDefaultChapter, setNewSnippetDefaultChapter] = useState('');
   const [isSubjectModalOpen, setIsSubjectModalOpen] = useState(false);
   const [isBackupModalOpen, setIsBackupModalOpen] = useState(false);
   const [isPhoneModalOpen, setIsPhoneModalOpen] = useState(false);
@@ -238,28 +239,90 @@ export default function App() {
     }
   };
 
-  const handleMoveSnippet = async (snippetId, direction) => {
-    const list = currentSubjectSnippets.slice().sort((a, b) => (a.serialNumber || 0) - (b.serialNumber || 0));
+  const handleMoveSnippet = async (snippetId, direction, chapterScope = null) => {
+    const scopePool =
+      chapterScope === null
+        ? currentSubjectSnippets
+        : currentSubjectSnippets.filter(
+            (s) => (s.chapter || '').trim().toLowerCase() === chapterScope.trim().toLowerCase()
+          );
+    const list = scopePool
+      .slice()
+      .sort((a, b) => (a.serialNumber || 0) - (b.serialNumber || 0));
     const currentIndex = list.findIndex((s) => s.id === snippetId);
     if (currentIndex === -1) return;
 
     const targetIndex = currentIndex + direction;
     if (targetIndex < 0 || targetIndex >= list.length) return;
 
-    const current = list[currentIndex];
-    const target = list[targetIndex];
+    const current = { ...list[currentIndex] };
+    const target = { ...list[targetIndex] };
+    const now = new Date().toISOString();
 
-    const tempSerial = current.serialNumber;
-    current.serialNumber = target.serialNumber;
-    target.serialNumber = tempSerial;
+    let curSerial = current.serialNumber;
+    let tgtSerial = target.serialNumber;
+    if (curSerial === tgtSerial) {
+      curSerial = currentIndex + 1;
+      tgtSerial = targetIndex + 1;
+    }
+    current.serialNumber = tgtSerial;
+    current.updated_at = now;
+    target.serialNumber = curSerial;
+    target.updated_at = now;
 
-    await Promise.all([
-      putSnippet(current, true),
-      putSnippet(target, true)
-    ]);
+    await Promise.all([putSnippet(current, true), putSnippet(target, true)]);
     await reloadFromLocalDB();
     recordChangeAndCheckAutoBackup();
     showToast(`Reordered #${current.serialNumber}`);
+    triggerSync();
+  };
+
+  const handleCreateChapter = async (subjectId, chapterName) => {
+    const trimmed = String(chapterName || '').trim();
+    if (!trimmed) return;
+    const sub = subjects.find((s) => s.id === subjectId);
+    if (!sub) return;
+    const existing = Array.isArray(sub.chapters) ? sub.chapters : [];
+    if (existing.some((c) => c.trim().toLowerCase() === trimmed.toLowerCase())) {
+      showToast(`"${trimmed}" already exists`);
+      return;
+    }
+    const updated = {
+      ...sub,
+      chapters: [...existing, trimmed],
+      updated_at: new Date().toISOString()
+    };
+    await putSubject(updated, true);
+    await reloadFromLocalDB();
+    recordChangeAndCheckAutoBackup();
+    showToast(`Added "${trimmed}"`);
+    triggerSync();
+  };
+
+  const handleDeleteChapter = async (subjectId, chapterName) => {
+    const sub = subjects.find((s) => s.id === subjectId);
+    if (!sub) return;
+    const targetKey = chapterName.trim().toLowerCase();
+    const now = new Date().toISOString();
+    const updatedSub = {
+      ...sub,
+      chapters: (Array.isArray(sub.chapters) ? sub.chapters : []).filter(
+        (c) => c.trim().toLowerCase() !== targetKey
+      ),
+      updated_at: now
+    };
+    await putSubject(updatedSub, true);
+
+    const affected = snippets.filter(
+      (s) => s.subjectId === subjectId && (s.chapter || '').trim().toLowerCase() === targetKey
+    );
+    for (const snip of affected) {
+      await putSnippet({ ...snip, chapter: '', updated_at: now }, true);
+    }
+
+    await reloadFromLocalDB();
+    recordChangeAndCheckAutoBackup();
+    showToast(`Removed "${chapterName}"`);
     triggerSync();
   };
 
@@ -352,7 +415,10 @@ export default function App() {
         user={user}
         onManualSync={handleManualSync}
         onOpenSubjectModal={() => setIsSubjectModalOpen(true)}
-        onOpenNewSnippetModal={() => setIsNewSnippetModalOpen(true)}
+        onOpenNewSnippetModal={() => {
+          setNewSnippetDefaultChapter('');
+          setIsNewSnippetModalOpen(true);
+        }}
         onOpenBackupModal={() => setIsBackupModalOpen(true)}
         onOpenPhoneModal={() => setIsPhoneModalOpen(true)}
         onOpenAuthModal={() => setIsAuthModalOpen(true)}
@@ -376,9 +442,18 @@ export default function App() {
             subject={activeSubject}
             snippets={currentSubjectSnippets}
             onSelectSnippet={(snip) => setSelectedSnippet(snip)}
-            onAddNewSnippet={() => setIsNewSnippetModalOpen(true)}
+            onAddNewSnippet={() => {
+              setNewSnippetDefaultChapter('');
+              setIsNewSnippetModalOpen(true);
+            }}
+            onAddSnippetInChapter={(chapterName) => {
+              setNewSnippetDefaultChapter(chapterName);
+              setIsNewSnippetModalOpen(true);
+            }}
+            onCreateChapter={handleCreateChapter}
+            onDeleteChapter={handleDeleteChapter}
             onMoveSnippet={handleMoveSnippet}
-            _onDeleteSnippet={handleDeleteSnippet}
+            onDeleteSnippet={handleDeleteSnippet}
             onShowToast={showToast}
             onUpdateSnippet={handleUpdateSnippet}
           />
@@ -421,8 +496,12 @@ export default function App() {
         <NewSnippetModal
           subjects={subjects}
           activeSubjectId={activeSubjectId}
+          initialChapter={newSnippetDefaultChapter}
           currentSnippetsCount={currentSubjectSnippets.length}
-          onClose={() => setIsNewSnippetModalOpen(false)}
+          onClose={() => {
+            setIsNewSnippetModalOpen(false);
+            setNewSnippetDefaultChapter('');
+          }}
           onCreateSnippet={handleCreateSnippet}
           onShowToast={showToast}
         />
