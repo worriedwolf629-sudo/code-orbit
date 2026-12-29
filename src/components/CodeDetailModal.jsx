@@ -944,13 +944,40 @@ export default function CodeDetailModal({
                     </div>
                   </div>
                 ) : (
-                  <CodeSurface
-                    code={snippet.code || ''}
-                    language={normLang}
-                    prefs={prefs}
-                    scrollRef={codeHorizRef}
-                    padBottom
-                  />
+                  <>
+                    <CodeSurface
+                      code={snippet.code || ''}
+                      language={normLang}
+                      prefs={prefs}
+                      scrollRef={codeHorizRef}
+                      padBottom={!snippet.notes && !snippet.common_mistake}
+                    />
+                    {(snippet.notes || snippet.common_mistake) && (
+                      <div
+                        className="cv-pane"
+                        style={{
+                          paddingTop: '14px',
+                          borderTop: '1px solid #292B30'
+                        }}
+                      >
+                        {snippet.notes && (
+                          <section className="cv-note-section">
+                            <h2 className="cv-section-heading">Explanation & Notes</h2>
+                            <p className="cv-note-text">{snippet.notes}</p>
+                          </section>
+                        )}
+                        {snippet.common_mistake && (
+                          <section className="cv-trap-box">
+                            <AlertTriangle size={16} color="#FF6B6B" style={{ flexShrink: 0, marginTop: '2px' }} />
+                            <div>
+                              <strong className="cv-trap-label">Common Exam Trap</strong>
+                              <p className="cv-trap-text">{snippet.common_mistake}</p>
+                            </div>
+                          </section>
+                        )}
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
             )}
