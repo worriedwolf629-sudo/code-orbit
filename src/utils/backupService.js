@@ -1,5 +1,6 @@
 import { getDB, getMeta, setMeta, bulkPutSubjects, bulkPutSnippets } from './db';
 import { validateOrRepairSubject, validateOrRepairSnippet } from './schema';
+import { detectLanguage } from './languageDetect';
 
 const ROLLING_BACKUP_THRESHOLD = 5;
 const MAX_ROLLING_SNAPSHOTS = 5;
@@ -79,9 +80,18 @@ export function parseBackupPreview(jsonString) {
       return { ok: false, error: 'Backup file contains no subjects or snippets.' };
     }
 
-    // Validate and repair records so bad data never crashes the app
+    // Validate and repair records; auto-detect language if missing on import
     const repairedSubjects = rawSubjects.map(validateOrRepairSubject);
-    const repairedSnippets = rawSnippets.map((s) => validateOrRepairSnippet(s));
+    const repairedSnippets = rawSnippets.map((s) => {
+      const repaired = validateOrRepairSnippet(s);
+      if ((!s?.language || !String(s.language).trim()) && repaired.code) {
+        const detected = detectLanguage(repaired.code);
+        if (detected !== 'plaintext') {
+          repaired.language = detected;
+        }
+      }
+      return repaired;
+    });
 
     const sampleTitles = repairedSnippets.slice(0, 4).map((s) => s.title);
 

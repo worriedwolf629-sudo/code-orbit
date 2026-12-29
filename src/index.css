@@ -1,26 +1,40 @@
 :root {
   --font-sans: 'Outfit', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  --font-mono: 'JetBrains Mono', 'Fira Code', monospace;
+  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
 
-  --bg-base: #111113;
-  --bg-surface: #1a1a1f;
-  --bg-raised: #222228;
-  --border: #2a2a30;
-  --border-focus: #3a3a42;
+  --bg-base: #0f0f12;
+  --bg-surface: #16161a;
+  --bg-raised: #1f1f25;
+  --border: #25252c;
+  --border-focus: #383842;
 
-  --text-primary: #e8e8ec;
-  --text-body: #a0a0ab;
-  --text-dim: #5a5a65;
+  --text-primary: #ececf1;
+  --text-body: #a6a6b2;
+  --text-dim: #737380;
 
   --accent: #2dd4bf;
   --accent-dim: rgba(45, 212, 191, 0.12);
   --danger: #e55353;
-  --danger-dim: rgba(229, 83, 83, 0.1);
-  --code-bg: #0d0d0f;
+  --danger-dim: rgba(229, 83, 83, 0.12);
+
+  /* Custom CodeOrbit code theme tokens (ChatGPT + One Dark Pro + GitHub Dark) */
+  --code-bg: #0D1117;
+  --code-header: #161B22;
+  --code-fg: #EDEDED;
+  --code-border: #30363D;
+  --code-line-num: #6E7681;
+  --code-selection: #264F78;
+  --editor-font-size: 12px;
 
   --radius-s: 6px;
   --radius-m: 8px;
-  --radius-l: 10px;
+  --radius-l: 12px;
+}
+
+@media (max-width: 640px) {
+  :root {
+    --editor-font-size: 12px;
+  }
 }
 
 *, *::before, *::after {
@@ -30,11 +44,19 @@
   -webkit-tap-highlight-color: transparent;
 }
 
+::selection {
+  background-color: var(--code-selection);
+  color: var(--code-fg);
+}
+
 html, body {
   background-color: var(--bg-base);
   color: var(--text-primary);
   font-family: var(--font-sans);
-  min-height: 100%;
+  width: 100%;
+  max-width: 100%;
+  min-height: 100dvh;
+  overflow-x: clip;
   overscroll-behavior-y: none;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -61,7 +83,7 @@ button {
 
 button:disabled {
   cursor: not-allowed;
-  opacity: 0.35;
+  opacity: 0.3;
 }
 
 button:focus-visible,
@@ -83,40 +105,381 @@ textarea:focus-visible {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: var(--border);
+  background: var(--code-border);
   border-radius: 3px;
 }
 
-::-webkit-scrollbar-thumb:hover {
-  background: var(--border-focus);
+/* ============================================================================
+   Premium Shiki CodeBlock (ChatGPT + One Dark Pro + GitHub Dark)
+   ============================================================================ */
+
+.codeorbit-block {
+  width: 100%;
+  min-width: 0;
+  background-color: var(--code-bg);
+  border: 1px solid var(--code-border);
+  border-radius: var(--radius-l);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
 }
 
-/* Prism syntax theme: muted, readable */
-.token.comment, .token.prolog, .token.doctype, .token.cdata {
-  color: #5a5a65;
-  font-style: italic;
+.codeorbit-block-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  width: 100%;
+  height: 100dvh;
+  border-radius: 0;
+  border: none;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
 }
-.token.punctuation { color: #7a7a85; }
-.token.property, .token.tag, .token.boolean, .token.number, .token.constant, .token.symbol {
-  color: #e5a84b;
+
+.codeorbit-block-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px 6px 12px;
+  background-color: var(--code-header);
+  border-bottom: 1px solid var(--code-border);
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  flex-shrink: 0;
 }
-.token.selector, .token.attr-name, .token.string, .token.char, .token.builtin {
-  color: #6ec89b;
+
+.codeorbit-block-header::-webkit-scrollbar {
+  display: none;
 }
-.token.operator, .token.entity, .token.url { color: #5ab5c5; }
-.token.atrule, .token.attr-value, .token.keyword {
-  color: #b195e4;
+
+.codeorbit-block-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-shrink: 0;
+}
+
+.codeorbit-block-lang {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 500;
+  color: #8B949E;
+  text-transform: lowercase;
+  white-space: nowrap;
+}
+
+.codeorbit-block-filename {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--code-fg);
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.codeorbit-block-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.codeorbit-tool-btn {
+  min-width: 28px;
+  height: 28px;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: transparent;
+  color: #8B949E;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: color 0.12s ease, background-color 0.12s ease;
+}
+
+.codeorbit-tool-btn:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--code-fg);
+}
+
+.codeorbit-tool-btn.is-active {
+  background: rgba(86, 182, 194, 0.14);
+  color: #56B6C2;
+}
+
+.codeorbit-tool-label-wide {
+  display: none;
+}
+
+@media (min-width: 520px) {
+  .codeorbit-tool-label-wide {
+    display: inline;
+  }
+}
+
+.codeorbit-font-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  border: 1px solid var(--code-border);
+  border-radius: 6px;
+  padding: 0 2px;
+  height: 28px;
+}
+
+.codeorbit-font-btn {
+  min-width: 22px;
+  height: 24px;
+  padding: 0 2px;
+}
+
+.codeorbit-font-val {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: #ABB2BF;
+  min-width: 18px;
+  text-align: center;
+  user-select: none;
+}
+
+.codeorbit-copy-btn {
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 6px;
+  background: transparent;
+  color: #E6EDF3;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: color 0.12s ease, background-color 0.12s ease;
+}
+
+.codeorbit-copy-btn:hover {
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.codeorbit-copy-btn.is-copied {
+  background: rgba(152, 195, 121, 0.14);
+  color: #98C379;
+}
+
+.codeorbit-block-scroll {
+  width: 100%;
+  min-width: 0;
+  background-color: var(--code-bg);
+}
+
+.codeorbit-block-scroll.is-wrap {
+  overflow-x: hidden;
+}
+
+.codeorbit-block-scroll.is-nowrap {
+  overflow-x: auto;
+  scrollbar-width: thin;
+  -webkit-overflow-scrolling: touch;
+}
+
+.codeorbit-block-scroll.is-fullscreen-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.codeorbit-code-pre,
+.code-block {
+  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 20px;
+  letter-spacing: normal;
+  font-feature-settings: normal;
+  font-synthesis-weight: none;
+  font-variation-settings: "opsz" 12;
+  color: #EDEDED;
+  tab-size: 4;
+  -moz-tab-size: 4;
+  white-space: pre;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  padding: 0 20px 12px 20px;
+  margin: 0;
+  -webkit-font-smoothing: antialiased;
+  text-size-adjust: 100%;
+  -webkit-text-size-adjust: 100%;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.codeorbit-block-scroll.is-wrap .codeorbit-code-pre {
+  white-space: pre-wrap;
+  overflow-x: hidden;
+}
+
+.codeorbit-block-scroll.is-nowrap .codeorbit-code-pre {
+  width: max-content;
+  min-width: 100%;
+}
+
+.codeorbit-code-pre code,
+.codeorbit-code-pre code span {
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+  letter-spacing: inherit;
+  font-feature-settings: inherit;
+  font-synthesis-weight: inherit;
+  font-variation-settings: inherit;
+  tab-size: inherit;
+}
+
+.codeorbit-code-pre code {
+  display: block;
+}
+
+.codeorbit-code-line {
+  display: block;
+  min-height: 20px;
+}
+
+.codeorbit-code-line.has-line-num {
+  display: grid;
+  grid-template-columns: calc(var(--gutter-ch, 2ch) + 12px) minmax(0, 1fr);
+  column-gap: 10px;
+  align-items: start;
+}
+
+.codeorbit-block-scroll.is-nowrap .codeorbit-code-line.has-line-num {
+  grid-template-columns: calc(var(--gutter-ch, 2ch) + 12px) auto;
+}
+
+.codeorbit-line-num {
+  color: var(--code-line-num);
+  text-align: right;
+  padding-right: 4px;
+  user-select: none;
+  -webkit-user-select: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.codeorbit-line-text {
+  min-width: 0;
+}
+
+.codeorbit-block-scroll.is-wrap .codeorbit-line-text {
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  word-break: break-word;
+}
+
+.codeorbit-block-scroll.is-nowrap .codeorbit-line-text {
+  white-space: pre;
+}
+
+.codeorbit-code-pre ::selection,
+.codeorbit-code-pre::selection {
+  background-color: var(--code-selection);
+  color: var(--code-fg);
+}
+
+.codeorbit-hidden-state {
+  padding: 36px 20px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  background-color: var(--code-bg);
+}
+
+.codeorbit-hidden-title {
+  margin: 0;
+  font-size: 14.5px;
   font-weight: 600;
+  color: var(--code-fg);
 }
-.token.function, .token.class-name {
-  color: #6ba3d6;
+
+.codeorbit-hidden-sub {
+  margin: 0;
+  font-size: 13px;
+  color: #8B949E;
+  max-width: 300px;
+}
+
+.codeorbit-reveal-btn {
+  min-height: 42px;
+  padding: 0 18px;
+  border-radius: var(--radius-m);
+  background: var(--accent);
+  color: #0f0f12;
   font-weight: 600;
+  font-size: 13.5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
 }
-.token.regex, .token.important, .token.variable { color: #d97070; }
+
+.codeorbit-editor-host {
+  width: 100%;
+  min-width: 0;
+}
+
+.codeorbit-editor-host .cm-editor {
+  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 20px;
+  letter-spacing: normal;
+  font-feature-settings: normal;
+  font-synthesis-weight: none;
+  font-variation-settings: "opsz" 12;
+  -webkit-font-smoothing: antialiased;
+  text-size-adjust: 100%;
+}
+
+/* Inline search code preview */
+.search-code-preview {
+  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 20px;
+  letter-spacing: normal;
+  font-feature-settings: normal;
+  font-synthesis-weight: none;
+  font-variation-settings: "opsz" 12;
+  background: var(--code-bg);
+  border: 1px solid var(--code-border);
+  color: #EDEDED;
+  padding: 4px 8px;
+  border-radius: 5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  -webkit-font-smoothing: antialiased;
+  text-size-adjust: 100%;
+}
 
 @keyframes modalIn {
-  from { opacity: 0; transform: scale(0.98); }
+  from { opacity: 0; transform: scale(0.985); }
   to { opacity: 1; transform: scale(1); }
+}
+
+@keyframes pageIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 @keyframes toastIn {

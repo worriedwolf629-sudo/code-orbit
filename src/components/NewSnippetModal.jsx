@@ -1,7 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { X, Clipboard, Check, AlertTriangle } from 'lucide-react';
-import { SUPPORTED_LANGUAGES } from '../utils/syntaxHighlight';
+import { SUPPORTED_LANGUAGES, getLanguageLabel } from '../utils/syntaxHighlight';
+import { detectLanguage, normalizeLanguage } from '../utils/languageDetect';
 import { checkSnippetSize, validateOrRepairSnippet } from '../utils/schema';
+import CodeEditor from './CodeEditor';
 
 export default function NewSnippetModal({
   subjects,
@@ -17,6 +19,8 @@ export default function NewSnippetModal({
   const [title, setTitle] = useState('');
   const [code, setCode] = useState('');
   const [language, setLanguage] = useState('java');
+  const [manualLangOverride, setManualLangOverride] = useState(false);
+  const [detectedBadge, setDetectedBadge] = useState('');
   const [notes, setNotes] = useState('');
   const [serialNumber, setSerialNumber] = useState(currentSnippetsCount + 1);
   const [tags, setTags] = useState('');
@@ -33,11 +37,27 @@ export default function NewSnippetModal({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [onClose]);
 
+  const handleLanguageDetected = (detected) => {
+    if (!manualLangOverride && detected && detected !== 'plaintext') {
+      setLanguage(detected);
+      setDetectedBadge(`Auto: ${getLanguageLabel(detected)}`);
+    }
+  };
+
   const handlePasteFromClipboard = async () => {
     try {
       const text = await navigator.clipboard.readText();
       if (text) {
         setCode(text);
+        if (!manualLangOverride) {
+          const detected = detectLanguage(text);
+          if (detected !== 'plaintext') {
+            setLanguage(detected);
+            setDetectedBadge(`Auto: ${getLanguageLabel(detected)}`);
+            onShowToast(`Pasted · detected ${getLanguageLabel(detected)}`);
+            return;
+          }
+        }
         onShowToast('Pasted from clipboard');
       } else {
         onShowToast('Clipboard is empty');
@@ -73,12 +93,19 @@ export default function NewSnippetModal({
       .map((t) => t.trim())
       .filter(Boolean);
 
+    const resolvedLang = manualLangOverride
+      ? normalizeLanguage(language)
+      : (() => {
+          const d = detectLanguage(code);
+          return d !== 'plaintext' ? d : normalizeLanguage(language);
+        })();
+
     const rawSnippet = {
       id: `snip-${Date.now()}`,
       subjectId: selectedSubjectId,
       title: title.trim(),
       code: code,
-      language: language,
+      language: resolvedLang,
       notes: notes.trim(),
       serialNumber: parseInt(serialNumber, 10) || (currentSnippetsCount + 1),
       tags: parsedTags,
@@ -101,7 +128,7 @@ export default function NewSnippetModal({
 
   return (
     <div
-      className="modal-overlay"
+      className="modal-overlay sheet-overlay"
       onClick={onClose}
       style={{
         position: 'fixed',
@@ -115,12 +142,12 @@ export default function NewSnippetModal({
       }}
     >
       <div
-        className="modal-content"
+        className="modal-content sheet-on-mobile"
         onClick={(e) => e.stopPropagation()}
         style={{
           width: '100%',
           maxWidth: '620px',
-          maxHeight: 'calc(100vh - 40px)',
+          maxHeight: 'calc(100dvh - 40px)',
           backgroundColor: 'var(--bg-surface)',
           borderRadius: 'var(--radius-l)',
           border: '1px solid var(--border)',
@@ -310,13 +337,17 @@ export default function NewSnippetModal({
                   color: 'var(--text-dim)'
                 }}
               >
-                Code
+                Code {detectedBadge && <span style={{ color: '#56B6C2', marginLeft: '6px' }}>{detectedBadge}</span>}
               </label>
 
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <select
                   value={language}
-                  onChange={(e) => setLanguage(e.target.value)}
+                  onChange={(e) => {
+                    setLanguage(e.target.value);
+                    setManualLangOverride(true);
+                    setDetectedBadge('');
+                  }}
                   style={{
                     background: 'var(--bg-base)',
                     border: '1px solid var(--border)',
@@ -355,24 +386,14 @@ export default function NewSnippetModal({
               </div>
             </div>
 
-            <textarea
-              placeholder="// Paste your code here..."
+            <CodeEditor
               value={code}
-              onChange={(e) => setCode(e.target.value)}
-              rows={10}
-              style={{
-                width: '100%',
-                background: 'var(--code-bg)',
-                border: '1px solid var(--border)',
-                borderRadius: 'var(--radius-m)',
-                padding: '12px',
-                color: 'var(--text-primary)',
-                fontFamily: 'var(--font-mono)',
-                fontSize: '12.5px',
-                lineHeight: '1.5',
-                resize: 'vertical',
-                tabSize: 2
-              }}
+              onChange={setCode}
+              language={language}
+              onDetectLanguage={handleLanguageDetected}
+              placeholder="// Paste or write your code here..."
+              minHeight="220px"
+              maxHeight="380px"
             />
 
             {sizeCheck.warning && (

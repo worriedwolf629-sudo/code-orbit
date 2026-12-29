@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Search, X } from 'lucide-react';
 import { searchVaultSnippets } from '../utils/searchService';
+import { InlineCodeHighlight } from './CodeBlock';
 
 export default function GlobalSearchBar({
   snippets,
@@ -20,7 +21,7 @@ export default function GlobalSearchBar({
   useEffect(() => {
     const handleKeyDown = (e) => {
       // Don't intercept if user is typing in an input/textarea
-      const tag = e.target.tagName.toLowerCase();
+      const tag = (e.target?.tagName || '').toLowerCase();
       if (tag === 'input' || tag === 'textarea' || e.target.isContentEditable) {
         if (e.key === 'Escape' && isOpen) {
           setIsOpen(false);
@@ -104,8 +105,7 @@ export default function GlobalSearchBar({
       ref={containerRef}
       style={{
         position: 'relative',
-        width: '100%',
-        marginBottom: '12px'
+        width: '100%'
       }}
     >
       {/* Search Input Bar */}
@@ -118,9 +118,8 @@ export default function GlobalSearchBar({
           border: '1px solid var(--border)',
           borderRadius: 'var(--radius-m)',
           padding: '0 12px',
-          minHeight: '44px',
-          transition: 'border-color 0.12s ease',
-          boxShadow: isOpen ? '0 4px 16px rgba(0,0,0,0.4)' : 'none'
+          minHeight: '42px',
+          transition: 'border-color 0.12s ease'
         }}
       >
         <Search size={16} color="var(--text-dim)" style={{ flexShrink: 0 }} />
@@ -128,7 +127,7 @@ export default function GlobalSearchBar({
         <input
           ref={inputRef}
           type="text"
-          placeholder="Search all subjects, algorithms, notes, code... (Press ⌘K or /)"
+          placeholder="Search snippets, notes, code..."
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onFocus={() => {
@@ -137,11 +136,12 @@ export default function GlobalSearchBar({
           onKeyDown={handleKeyDownInInput}
           style={{
             flex: 1,
+            minWidth: 0,
             background: 'transparent',
             border: 'none',
             outline: 'none',
             color: 'var(--text-primary)',
-            fontSize: '13px',
+            fontSize: '14px',
             padding: '10px 0'
           }}
         />
@@ -315,23 +315,28 @@ export default function GlobalSearchBar({
                       </div>
                     </div>
 
-                    {/* Matched context snippet */}
+                    {/* Matched context snippet (syntax highlighted for code matches) */}
                     {matchedIn !== 'title' && matchSnippet && (
-                      <div
-                        style={{
-                          fontSize: '11px',
-                          color: 'var(--text-dim)',
-                          fontFamily: matchedIn === 'code' ? 'var(--font-mono)' : 'var(--font-sans)',
-                          background: 'var(--bg-base)',
-                          padding: '3px 8px',
-                          borderRadius: '4px',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap'
-                        }}
-                      >
-                        <span style={{ color: 'var(--accent)' }}>[{matchedIn}]:</span> {matchSnippet}
-                      </div>
+                      matchedIn === 'code' ? (
+                        <div className="search-code-preview">
+                          <InlineCodeHighlight code={matchSnippet} language={snippet.language} />
+                        </div>
+                      ) : (
+                        <div
+                          style={{
+                            fontSize: '11px',
+                            color: 'var(--text-dim)',
+                            background: 'var(--bg-base)',
+                            padding: '3px 8px',
+                            borderRadius: '4px',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap'
+                          }}
+                        >
+                          <span style={{ color: 'var(--accent)' }}>[{matchedIn}]:</span> {matchSnippet}
+                        </div>
+                      )
                     )}
                   </div>
                 );

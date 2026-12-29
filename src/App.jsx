@@ -40,6 +40,11 @@ export default function App() {
   const [snippets, setSnippets] = useState([]);
   const [trashCount, setTrashCount] = useState(0);
   const [activeSubjectId, setActiveSubjectId] = useState('sub-dsa');
+  const [subjectSelectSeq, setSubjectSelectSeq] = useState(0);
+  const handleSelectSubjectTab = (subId) => {
+    setActiveSubjectId(subId);
+    setSubjectSelectSeq((n) => n + 1);
+  };
   const [syncStatus, setSyncStatus] = useState('offline');
   const [user, setUser] = useState(null);
 
@@ -288,7 +293,7 @@ export default function App() {
         setActiveView={setActiveView}
         subjects={subjects}
         activeSubjectId={activeSubjectId}
-        setActiveSubjectId={setActiveSubjectId}
+        setActiveSubjectId={handleSelectSubjectTab}
         snippets={snippets}
         syncStatus={syncStatus}
         user={user}
@@ -312,59 +317,7 @@ export default function App() {
           onSelectSubject={(subId) => setActiveSubjectId(subId)}
         />
 
-        {/* Subject Header Banner */}
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            marginBottom: '12px',
-            padding: '10px 14px',
-            background: 'var(--bg-surface)',
-            borderRadius: 'var(--radius-l)',
-            border: '1px solid var(--border)'
-          }}
-        >
-          <div>
-            <h2
-              style={{
-                margin: 0,
-                fontSize: '16px',
-                fontWeight: 700,
-                color: 'var(--text-primary)',
-                letterSpacing: '-0.02em'
-              }}
-            >
-              {activeSubject.name}
-            </h2>
-            <p
-              style={{
-                margin: '2px 0 0 0',
-                fontSize: '12px',
-                color: 'var(--text-dim)'
-              }}
-            >
-              {activeSubject.description || 'Code repository'}
-            </p>
-          </div>
-
-          <span
-            style={{
-              fontFamily: 'var(--font-mono)',
-              fontSize: '12px',
-              fontWeight: 600,
-              color: 'var(--text-body)',
-              background: 'var(--bg-raised)',
-              padding: '4px 10px',
-              borderRadius: 'var(--radius-s)',
-              border: '1px solid var(--border)'
-            }}
-          >
-            {currentSubjectSnippets.length}
-          </span>
-        </div>
-
-        {/* Dynamic View: Serial List, Revision Mode, or Obsidian-style Orb Network Diagram */}
+        {/* Dynamic View: Serial List, Revision Mode, or Obsidian-style Graph */}
         {activeView === 'list' ? (
           <SerialListView
             subject={activeSubject}
@@ -390,8 +343,9 @@ export default function App() {
             snippets={currentSubjectSnippets}
             allSubjects={subjects}
             allSnippets={snippets}
+            subjectSelectSeq={subjectSelectSeq}
+            onSelectSubject={handleSelectSubjectTab}
             onSelectSnippet={(snip) => setSelectedSnippet(snip)}
-            onAddNewSnippet={() => setIsNewSnippetModalOpen(true)}
           />
         )}
       </main>
@@ -404,6 +358,7 @@ export default function App() {
           onClose={() => setSelectedSnippet(null)}
           onUpdateSnippet={handleUpdateSnippet}
           onDeleteSnippet={handleDeleteSnippet}
+          onDuplicateSnippet={handleCreateSnippet}
           onShowToast={showToast}
         />
       )}

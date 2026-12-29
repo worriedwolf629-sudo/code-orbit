@@ -1,28 +1,65 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
-  X,
-  Copy,
-  Check,
-  Edit3,
-  Trash2,
-  Download,
+  ArrowLeft,
+  Star,
+  MoreVertical,
   Maximize2,
   Minimize2,
-  Save,
-  BookOpen,
-  AlertCircle,
-  AlertTriangle,
-  Star,
+  Copy,
+  Check,
+  Pencil,
   Eye,
   EyeOff,
-  Clock,
-  HardDrive,
+  Save,
+  Trash2,
+  Download,
+  Share2,
+  CopyPlus,
+  AlertTriangle,
+  AlertCircle,
   CheckCircle2,
   XCircle
 } from 'lucide-react';
-import { highlightCode, SUPPORTED_LANGUAGES } from '../utils/syntaxHighlight';
-import { copyToClipboard } from '../utils/clipboard';
+import { SUPPORTED_LANGUAGES, getLanguageLabel } from '../utils/syntaxHighlight';
+import { normalizeLanguage } from '../utils/languageDetect';
 import { checkSnippetSize, validateOrRepairSnippet } from '../utils/schema';
+import { copyToClipboard } from '../utils/clipboard';
+import { getThemeMeta } from '../utils/codeOrbitTheme';
+import { useReadingPrefs } from '../utils/readingPrefs';
+import { CodeSurface, formatDisplayLanguage } from './CodeBlock';
+import ReadingSettingsSheet from './ReadingSettingsSheet';
+import CodeEditor from './CodeEditor';
+
+function formatLastReviewed(iso) {
+  if (!iso) return 'Not reviewed yet';
+  try {
+    const diffMs = Date.now() - new Date(iso).getTime();
+    const diffMins = Math.floor(diffMs / (1000 * 60));
+    if (diffMins < 1) return 'Just now';
+    if (diffMins < 60) return `${diffMins}m ago`;
+    const diffHours = Math.floor(diffMins / 60);
+    if (diffHours < 24) return `${diffHours}h ago`;
+    const diffDays = Math.floor(diffHours / 24);
+    return `${diffDays}d ago`;
+  } catch {
+    return 'Recently';
+  }
+}
+
+function formatDate(iso) {
+  if (!iso) return '';
+  try {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return String(iso);
+    return d.toLocaleDateString(undefined, {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric'
+    });
+  } catch {
+    return String(iso);
+  }
+}
 
 export default function CodeDetailModal({
   snippet,
@@ -30,13 +67,23 @@ export default function CodeDetailModal({
   onClose,
   onUpdateSnippet,
   onDeleteSnippet,
+  onDuplicateSnippet,
   onShowToast
 }) {
-  const [isEditing, setIsEditing] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const [isFullscreen, setIsFullscreen] = useState(false);
-  const [isCodeHidden, setIsCodeHidden] = useState(false);
+  const { prefs, updatePref, resetPrefs } = useReadingPrefs();
 
+  const [activeTab, setActiveTab] = useState('code'); // 'code' | 'notes' | 'details'
+  const [isEditing, setIsEditing] = useState(false);
+  const [isCodeHidden, setIsCodeHidden] = useState(false);
+  const [isFocusMode, setIsFocusMode] = useState(false);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [manualLangOverride, setManualLangOverride] = useState(true);
+  const [detectedBadge, setDetectedBadge] = useState('');
+
+  // Edit form state
   const [editTitle, setEditTitle] = useState('');
   const [editCode, setEditCode] = useState('');
   const [editLanguage, setEditLanguage] = useState('java');
@@ -46,88 +93,104 @@ export default function CodeDetailModal({
   const [editTimeComplexity, setEditTimeComplexity] = useState('');
   const [editSpaceComplexity, setEditSpaceComplexity] = useState('');
   const [editCommonMistake, setEditCommonMistake] = useState('');
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+
+  // Refs for scroll preservation across tabs & focus mode, plus outside menu click
+  const mainScrollRef = useRef(null);
+  const codeHorizRef = useRef(null);
+  const focusHorizRef = useRef(null);
+  const menuRef = useRef(null);
+  const tabScrollPosRef = useRef({ code: 0, notes: 0, details: 0 });
+  const savedFocusScrollRef = useRef({ top: 0, left: 0 });
 
   useEffect(() => {
     if (snippet) {
       setEditTitle(snippet.title || '');
       setEditCode(snippet.code || '');
-      setEditLanguage(snippet.language || 'java');
+      setEditLanguage(normalizeLanguage(snippet.language || 'java'));
       setEditNotes(snippet.notes || '');
       setEditSerial(snippet.serialNumber || 1);
       setEditTags(Array.isArray(snippet.tags) ? snippet.tags.join(', ') : '');
       setEditTimeComplexity(snippet.time_complexity || '');
       setEditSpaceComplexity(snippet.space_complexity || '');
       setEditCommonMistake(snippet.common_mistake || '');
+      setActiveTab('code');
       setIsEditing(false);
-      setShowDeleteConfirm(false);
       setIsCodeHidden(false);
+      setIsFocusMode(false);
+      setIsSettingsOpen(false);
+      setIsMenuOpen(false);
+      setShowDeleteConfirm(false);
+      setManualLangOverride(true);
+      setDetectedBadge('');
+      tabScrollPosRef.current = { code: 0, notes: 0, details: 0 };
     }
-  }, [snippet]);
+  }, [snippet?.id]);
 
+  // Close overflow menu on outside tap
+  useEffect(() => {
+    if (!isMenuOpen) return undefined;
+    const onOutside = (e) => {
+      if (menuRef.current && !menuRef.current.contains(e.target)) {
+        setIsMenuOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', onOutside);
+    return () => document.removeEventListener('pointerdown', onOutside);
+  }, [isMenuOpen]);
+
+  // Back / Escape order: Settings -> Menu -> Focus mode -> Edit -> Close snippet
   useEffect(() => {
     const handleKey = (e) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key !== 'Escape') return;
+      if (isSettingsOpen) {
+        setIsSettingsOpen(false);
+      } else if (isMenuOpen) {
+        setIsMenuOpen(false);
+      } else if (isFocusMode) {
+        exitFocusMode();
+      } else if (isEditing) {
+        setIsEditing(false);
+      } else {
+        onClose();
+      }
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [onClose]);
+  });
+
+  const normLang = normalizeLanguage(snippet?.language || 'java');
+  const langDisplay = formatDisplayLanguage(normLang);
+  const themeMeta = getThemeMeta(prefs.theme);
+  const lineCount = useMemo(() => (snippet?.code || '').split('\n').length, [snippet?.code]);
+
+  // Build single crisp metadata row without truncating or mutating stored data
+  const metaLine = useMemo(() => {
+    if (!snippet) return '';
+    const parts = [];
+    if (snippet.time_complexity) parts.push(`Time ${snippet.time_complexity}`);
+    if (snippet.space_complexity) parts.push(`Space ${snippet.space_complexity}`);
+    if (parts.length === 0) {
+      parts.push(langDisplay);
+      parts.push(`${lineCount} ${lineCount === 1 ? 'line' : 'lines'}`);
+    }
+    return parts.join(' · ');
+  }, [snippet, langDisplay, lineCount]);
 
   if (!snippet) return null;
 
   const editSizeCheck = checkSnippetSize(editCode);
+  const paddedSerial = String(snippet.serialNumber || 1).padStart(2, '0');
 
   const handleCopy = async () => {
-    const textToCopy = isEditing ? editCode : (snippet.code || '');
-    const res = await copyToClipboard(textToCopy);
+    // Always copies the complete original plain-text source code (no line numbers or HTML)
+    const res = await copyToClipboard(snippet.code || '');
     if (res.success) {
       setCopied(true);
-      onShowToast('Copied to clipboard');
-      setTimeout(() => setCopied(false), 2000);
+      onShowToast?.('Copied code');
+      setTimeout(() => setCopied(false), 1500);
     } else {
-      onShowToast('Copy failed, select manually');
+      onShowToast?.('Copy failed, select manually');
     }
-  };
-
-  const handleSave = () => {
-    if (!editTitle.trim()) {
-      onShowToast('Title is required');
-      return;
-    }
-    if (!editCode.trim()) {
-      onShowToast('Code is required');
-      return;
-    }
-
-    if (!editSizeCheck.ok) {
-      if (!window.confirm(`${editSizeCheck.warning}\n\nSave anyway?`)) {
-        return;
-      }
-    }
-
-    const parsedTags = editTags
-      .split(',')
-      .map((t) => t.trim())
-      .filter(Boolean);
-
-    const updatedRaw = {
-      ...snippet,
-      title: editTitle.trim(),
-      code: editCode,
-      language: editLanguage,
-      notes: editNotes.trim(),
-      serialNumber: parseInt(editSerial, 10) || snippet.serialNumber,
-      tags: parsedTags,
-      time_complexity: editTimeComplexity.trim(),
-      space_complexity: editSpaceComplexity.trim(),
-      common_mistake: editCommonMistake.trim(),
-      updated_at: new Date().toISOString()
-    };
-
-    const validated = validateOrRepairSnippet(updatedRaw, snippet.subjectId);
-    onUpdateSnippet(validated);
-    setIsEditing(false);
-    onShowToast('Updated');
   };
 
   const handleToggleStar = () => {
@@ -137,7 +200,124 @@ export default function CodeDetailModal({
       updated_at: new Date().toISOString()
     };
     onUpdateSnippet(updated);
-    onShowToast(updated.is_starred ? 'Added to Exam List ⭐' : 'Removed from Exam List');
+    onShowToast?.(updated.is_starred ? 'Bookmarked' : 'Bookmark removed');
+  };
+
+  const handleOpenEdit = () => {
+    setIsMenuOpen(false);
+    setManualLangOverride(false);
+    setIsEditing(true);
+  };
+
+  const handleShare = async () => {
+    setIsMenuOpen(false);
+    const shareText = `${snippet.title}\n\n${snippet.code || ''}`;
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: snippet.title, text: shareText });
+        return;
+      } catch {
+        // User cancelled or share unavailable — fall through to copy
+      }
+    }
+    const res = await copyToClipboard(shareText);
+    onShowToast?.(res.success ? 'Copied snippet for sharing' : 'Share unavailable');
+  };
+
+  const handleDuplicate = () => {
+    setIsMenuOpen(false);
+    if (!onDuplicateSnippet) {
+      onShowToast?.('Duplicate unavailable');
+      return;
+    }
+    const now = new Date().toISOString();
+    const copy = validateOrRepairSnippet(
+      {
+        ...snippet,
+        id: `snip-${Date.now()}`,
+        title: `${snippet.title} (Copy)`,
+        serialNumber: (snippet.serialNumber || 1) + 1,
+        created_at: now,
+        updated_at: now
+      },
+      snippet.subjectId
+    );
+    onDuplicateSnippet(copy);
+    onShowToast?.('Snippet duplicated');
+  };
+
+  const handleDownloadFile = () => {
+    setIsMenuOpen(false);
+    const extMap = {
+      c: 'c', cpp: 'cpp', java: 'java', python: 'py',
+      javascript: 'js', jsx: 'jsx', typescript: 'ts', tsx: 'tsx',
+      sql: 'sql', html: 'html', css: 'css', json: 'json',
+      bash: 'sh', go: 'go', rust: 'rs', kotlin: 'kt',
+      csharp: 'cs', php: 'php', ruby: 'rb', xml: 'xml',
+      yaml: 'yml', markdown: 'md', plaintext: 'txt'
+    };
+    const ext = extMap[normLang] || 'txt';
+    const safeName = (snippet.title || 'snippet').toLowerCase().replace(/[^a-z0-9]/gi, '_') || 'snippet';
+    const filename = `${safeName}.${ext}`;
+
+    const blob = new Blob([snippet.code || ''], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    onShowToast?.(`Downloaded ${filename}`);
+  };
+
+  const handleLanguageDetected = (detected) => {
+    if (!manualLangOverride && detected && detected !== editLanguage) {
+      setEditLanguage(detected);
+      setDetectedBadge(`Auto: ${getLanguageLabel(detected)}`);
+      onShowToast?.(`Auto-detected ${getLanguageLabel(detected)}`);
+    }
+  };
+
+  const handleSave = () => {
+    if (!editTitle.trim()) {
+      onShowToast?.('Title is required');
+      return;
+    }
+    if (!editCode.trim()) {
+      onShowToast?.('Code is required');
+      return;
+    }
+    if (!editSizeCheck.ok && !window.confirm(`${editSizeCheck.warning}\n\nSave anyway?`)) {
+      return;
+    }
+
+    const parsedTags = editTags
+      .split(',')
+      .map((t) => t.trim())
+      .filter(Boolean);
+
+    const updated = validateOrRepairSnippet(
+      {
+        ...snippet,
+        title: editTitle.trim(),
+        code: editCode,
+        language: normalizeLanguage(editLanguage),
+        notes: editNotes.trim(),
+        serialNumber: parseInt(editSerial, 10) || snippet.serialNumber,
+        tags: parsedTags,
+        time_complexity: editTimeComplexity.trim(),
+        space_complexity: editSpaceComplexity.trim(),
+        common_mistake: editCommonMistake.trim(),
+        updated_at: new Date().toISOString()
+      },
+      snippet.subjectId
+    );
+    onUpdateSnippet(updated);
+    setIsEditing(false);
+    setDetectedBadge('');
+    onShowToast?.('Saved');
   };
 
   const handleRecallResult = (result) => {
@@ -151,688 +331,405 @@ export default function CodeDetailModal({
       updated_at: new Date().toISOString()
     };
     onUpdateSnippet(updated);
-    onShowToast(isKnew ? 'Great job! Marked as Known ✅' : 'Marked for Practice 🚨');
+    onShowToast?.(isKnew ? 'Marked as Known' : 'Marked for Practice');
   };
 
-  const formatLastReviewed = (iso) => {
-    if (!iso) return 'Not reviewed yet';
-    try {
-      const diffMs = Date.now() - new Date(iso).getTime();
-      const diffMins = Math.floor(diffMs / (1000 * 60));
-      if (diffMins < 1) return 'Just now';
-      if (diffMins < 60) return `${diffMins}m ago`;
-      const diffHours = Math.floor(diffMins / 60);
-      if (diffHours < 24) return `${diffHours}h ago`;
-      const diffDays = Math.floor(diffHours / 24);
-      return `${diffDays}d ago`;
-    } catch {
-      return 'Recently';
+  const handleTabSwitch = (nextTab) => {
+    if (nextTab === activeTab) return;
+    if (mainScrollRef.current) {
+      tabScrollPosRef.current[activeTab] = mainScrollRef.current.scrollTop;
     }
+    setActiveTab(nextTab);
+    requestAnimationFrame(() => {
+      if (mainScrollRef.current) {
+        mainScrollRef.current.scrollTop = tabScrollPosRef.current[nextTab] || 0;
+      }
+    });
   };
 
-  const handleDownloadFile = () => {
-    const extMap = {
-      java: 'java', cpp: 'cpp', c: 'c', python: 'py',
-      javascript: 'js', sql: 'sql', plaintext: 'txt'
+  const enterFocusMode = () => {
+    savedFocusScrollRef.current = {
+      top: mainScrollRef.current?.scrollTop || 0,
+      left: codeHorizRef.current?.scrollLeft || 0
     };
-    const ext = extMap[snippet.language] || 'txt';
-    const safeName = (snippet.title || 'snippet').toLowerCase().replace(/[^a-z0-9]/gi, '_') || 'snippet';
-    const filename = `${safeName}.${ext}`;
-
-    const blob = new Blob([snippet.code || ''], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = filename;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-    onShowToast(`Downloaded ${filename}`);
+    setIsFocusMode(true);
+    requestAnimationFrame(() => {
+      if (focusHorizRef.current) {
+        focusHorizRef.current.scrollTop = savedFocusScrollRef.current.top;
+        focusHorizRef.current.scrollLeft = savedFocusScrollRef.current.left;
+      }
+    });
   };
 
-  const codeHtml = highlightCode(snippet.code || '', snippet.language || 'java');
-  const codeLines = (snippet.code || '').split('\n');
+  const exitFocusMode = () => {
+    const top = focusHorizRef.current?.scrollTop ?? savedFocusScrollRef.current.top;
+    const left = focusHorizRef.current?.scrollLeft ?? savedFocusScrollRef.current.left;
+    setIsFocusMode(false);
+    requestAnimationFrame(() => {
+      if (mainScrollRef.current) mainScrollRef.current.scrollTop = top;
+      if (codeHorizRef.current) codeHorizRef.current.scrollLeft = left;
+    });
+  };
 
-  const inputStyle = {
+  const handleTestRecallClick = () => {
+    if (activeTab !== 'code') {
+      handleTabSwitch('code');
+      setIsCodeHidden(true);
+      return;
+    }
+    setIsCodeHidden((prev) => !prev);
+  };
+
+  const editInputStyle = {
     width: '100%',
-    padding: '8px 10px',
-    background: 'var(--bg-base)',
-    border: '1px solid var(--border)',
-    borderRadius: 'var(--radius-m)',
-    color: 'var(--text-primary)',
-    fontSize: '14px',
-    outline: 'none'
+    minHeight: '44px',
+    padding: '10px 12px',
+    background: '#191B20',
+    border: '1px solid #292B30',
+    borderRadius: '10px',
+    color: '#F5F3ED',
+    fontSize: '14px'
   };
 
-  const labelStyle = {
+  const editLabelStyle = {
     display: 'block',
-    fontSize: '11px',
+    fontSize: '11.5px',
     fontWeight: 600,
-    color: 'var(--text-dim)',
-    marginBottom: '4px',
+    color: '#797D86',
+    marginBottom: '6px',
     textTransform: 'uppercase',
-    letterSpacing: '0.03em'
+    letterSpacing: '0.04em'
   };
 
-  return (
-    <div
-      className="modal-overlay"
-      onClick={onClose}
-      role="dialog"
-      aria-modal="true"
-      style={{
-        position: 'fixed',
-        top: 0, left: 0, right: 0, bottom: 0,
-        backgroundColor: 'rgba(0, 0, 0, 0.7)',
-        zIndex: 100,
-        display: 'flex',
-        alignItems: isFullscreen ? 'stretch' : 'center',
-        justifyContent: 'center',
-        padding: isFullscreen ? '0' : '12px'
-      }}
-    >
+  // Dedicated Distraction-Free Focus Mode
+  if (isFocusMode) {
+    return (
       <div
-        className="modal-content"
-        onClick={(e) => e.stopPropagation()}
-        style={{
-          width: '100%',
-          maxWidth: isFullscreen ? '100%' : '720px',
-          height: isFullscreen ? '100%' : 'calc(100vh - 40px)',
-          maxHeight: isFullscreen ? '100vh' : '800px',
-          backgroundColor: 'var(--bg-surface)',
-          borderRadius: isFullscreen ? '0' : 'var(--radius-l)',
-          border: '1px solid var(--border)',
-          display: 'flex',
-          flexDirection: 'column',
-          overflow: 'hidden'
-        }}
+        className="cv-focus-root modal-overlay"
+        role="dialog"
+        aria-modal="true"
+        aria-label={`${snippet.title} fullscreen`}
+        style={{ backgroundColor: themeMeta.bg }}
       >
-        {/* Header */}
         <div
+          className="cv-toolbar cv-focus-toolbar"
           style={{
-            padding: '10px 14px',
-            borderBottom: '1px solid var(--border)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '10px'
+            backgroundColor: themeMeta.headerBg,
+            borderBottomColor: themeMeta.border
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0, flex: 1 }}>
-            <span style={{
-              fontFamily: 'var(--font-mono)',
-              fontSize: '11px',
-              fontWeight: 600,
-              color: subject?.color || 'var(--accent)',
-              background: `${subject?.color || 'var(--accent)'}14`,
-              padding: '3px 8px',
-              borderRadius: 'var(--radius-s)',
-              whiteSpace: 'nowrap'
-            }}>
-              #{snippet.serialNumber}
-            </span>
-
-            <span style={{
-              fontSize: '12px',
-              fontWeight: 500,
-              color: 'var(--text-body)',
-              whiteSpace: 'nowrap'
-            }}>
-              {subject?.name}
-            </span>
-
-            {!isEditing && (
-              <span style={{
-                fontSize: '10px',
-                fontWeight: 600,
-                color: 'var(--text-dim)',
-                background: 'var(--bg-raised)',
-                padding: '2px 6px',
-                borderRadius: '3px',
-                textTransform: 'uppercase',
-                fontFamily: 'var(--font-mono)'
-              }}>
-                {snippet.language}
-              </span>
-            )}
+          <div className="cv-focus-left">
+            <button
+              type="button"
+              className="cv-icon-btn"
+              onClick={exitFocusMode}
+              aria-label="Exit fullscreen"
+              title="Exit fullscreen"
+            >
+              <Minimize2 size={18} />
+            </button>
+            <span className="cv-toolbar-lang">{langDisplay}</span>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+          <div className="cv-toolbar-actions">
             <button
-              onClick={handleToggleStar}
-              title={snippet.is_starred ? 'Remove from Exam List' : 'Add to Exam List'}
-              aria-label="Star snippet"
-              style={{
-                background: snippet.is_starred ? 'rgba(245, 158, 11, 0.15)' : 'transparent',
-                border: snippet.is_starred ? '1px solid rgba(245, 158, 11, 0.4)' : '1px solid var(--border)',
-                borderRadius: 'var(--radius-s)',
-                width: '30px', height: '30px',
-                color: snippet.is_starred ? '#f59e0b' : 'var(--text-dim)',
-                display: 'flex', alignItems: 'center', justifyContent: 'center'
-              }}
+              type="button"
+              className="cv-aa-btn"
+              onClick={() => setIsSettingsOpen(true)}
+              aria-label="Reading settings"
+              title="Reading settings"
             >
-              <Star size={14} fill={snippet.is_starred ? '#f59e0b' : 'none'} />
+              Aa
             </button>
-
             <button
-              onClick={() => setIsFullscreen(!isFullscreen)}
-              title={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
-              aria-label="Toggle fullscreen"
-              style={{
-                background: 'transparent',
-                border: '1px solid var(--border)',
-                borderRadius: 'var(--radius-s)',
-                width: '30px', height: '30px',
-                color: 'var(--text-dim)',
-                display: 'flex', alignItems: 'center', justifyContent: 'center'
-              }}
+              type="button"
+              className={`cv-icon-btn${copied ? ' is-copied' : ''}`}
+              onClick={handleCopy}
+              aria-label="Copy code"
+              title="Copy code"
             >
-              {isFullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
-            </button>
-
-            <button
-              onClick={onClose}
-              title="Close"
-              aria-label="Close"
-              style={{
-                background: 'transparent',
-                border: '1px solid var(--border)',
-                borderRadius: 'var(--radius-s)',
-                width: '30px', height: '30px',
-                color: 'var(--text-dim)',
-                display: 'flex', alignItems: 'center', justifyContent: 'center'
-              }}
-            >
-              <X size={15} />
+              {copied ? <Check size={18} /> : <Copy size={18} />}
             </button>
           </div>
         </div>
 
-        {/* Body */}
-        <div style={{
-          flex: 1,
-          overflowY: 'auto',
-          padding: '16px',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: '14px'
-        }}>
+        <CodeSurface
+          code={snippet.code || ''}
+          language={normLang}
+          prefs={prefs}
+          scrollRef={focusHorizRef}
+          className="cv-focus-scroll"
+        />
+
+        <ReadingSettingsSheet
+          open={isSettingsOpen}
+          onClose={() => setIsSettingsOpen(false)}
+          prefs={prefs}
+          updatePref={updatePref}
+          resetPrefs={resetPrefs}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className="cv-root modal-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-label={snippet.title || 'Code snippet'}
+    >
+      {/* Minimal Top Navigation Bar */}
+      <header className="cv-topnav">
+        <div className="cv-topnav-inner">
           {isEditing ? (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-              <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-                <div style={{ flex: '1 1 220px' }}>
-                  <label style={labelStyle}>Title</label>
-                  <input type="text" value={editTitle} onChange={(e) => setEditTitle(e.target.value)}
-                    placeholder="Binary Search" style={{ ...inputStyle, fontWeight: 600 }} />
-                </div>
-                <div style={{ width: '120px' }}>
-                  <label style={labelStyle}>Language</label>
-                  <select value={editLanguage} onChange={(e) => setEditLanguage(e.target.value)}
-                    style={inputStyle}>
-                    {SUPPORTED_LANGUAGES.map((l) => (
-                      <option key={l.id} value={l.id} style={{ background: 'var(--bg-base)' }}>{l.name}</option>
-                    ))}
-                  </select>
-                </div>
-                <div style={{ width: '80px' }}>
-                  <label style={labelStyle}>Serial</label>
-                  <input type="number" min="1" value={editSerial}
-                    onChange={(e) => setEditSerial(e.target.value)}
-                    style={{ ...inputStyle, fontFamily: 'var(--font-mono)' }} />
-                </div>
-              </div>
+            <>
+              <button
+                type="button"
+                className="cv-nav-back"
+                onClick={() => setIsEditing(false)}
+                aria-label="Cancel editing"
+              >
+                <ArrowLeft size={21} />
+                <span>Cancel</span>
+              </button>
 
-              <div>
-                <label style={labelStyle}>Code</label>
-                <textarea rows={14} value={editCode} onChange={(e) => setEditCode(e.target.value)}
-                  placeholder="Paste code here"
-                  style={{
-                    ...inputStyle,
-                    fontFamily: 'var(--font-mono)',
-                    fontSize: '12.5px',
-                    lineHeight: 1.5,
-                    resize: 'vertical',
-                    background: 'var(--code-bg)'
-                  }} />
-                {editSizeCheck.warning && (
-                  <div
-                    style={{
-                      marginTop: '6px',
-                      padding: '6px 10px',
-                      borderRadius: 'var(--radius-s)',
-                      background: editSizeCheck.ok ? 'rgba(245, 158, 11, 0.1)' : 'rgba(239, 68, 68, 0.1)',
-                      border: `1px solid ${editSizeCheck.ok ? '#f59e0b' : 'var(--danger)'}`,
-                      color: editSizeCheck.ok ? '#f59e0b' : 'var(--danger)',
-                      fontSize: '11px',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '6px'
-                    }}
-                  >
-                    <AlertTriangle size={13} />
-                    <span>{editSizeCheck.warning}</span>
-                  </div>
-                )}
-              </div>
-
-              <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-                <div style={{ flex: '1 1 180px' }}>
-                  <label style={labelStyle}>Time Complexity</label>
-                  <input
-                    type="text"
-                    value={editTimeComplexity}
-                    onChange={(e) => setEditTimeComplexity(e.target.value)}
-                    placeholder="e.g. O(log N)"
-                    style={{ ...inputStyle, fontFamily: 'var(--font-mono)' }}
-                  />
-                </div>
-                <div style={{ flex: '1 1 180px' }}>
-                  <label style={labelStyle}>Space Complexity</label>
-                  <input
-                    type="text"
-                    value={editSpaceComplexity}
-                    onChange={(e) => setEditSpaceComplexity(e.target.value)}
-                    placeholder="e.g. O(1)"
-                    style={{ ...inputStyle, fontFamily: 'var(--font-mono)' }}
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label style={labelStyle}>Tags (comma-separated)</label>
-                <input
-                  type="text"
-                  value={editTags}
-                  onChange={(e) => setEditTags(e.target.value)}
-                  placeholder="e.g. Binary Search, Arrays, Two Pointers"
-                  style={inputStyle}
-                />
-              </div>
-
-              <div>
-                <label style={labelStyle}>Common Exam Mistake / Trap (optional)</label>
-                <textarea
-                  rows={2}
-                  value={editCommonMistake}
-                  onChange={(e) => setEditCommonMistake(e.target.value)}
-                  placeholder="e.g. Integer overflow on (low+high)/2; use low + (high-low)/2 instead."
-                  style={{ ...inputStyle, resize: 'vertical' }}
-                />
-              </div>
-
-              <div>
-                <label style={labelStyle}>Notes / Revision Key Points</label>
-                <textarea
-                  rows={2}
-                  value={editNotes}
-                  onChange={(e) => setEditNotes(e.target.value)}
-                  placeholder="Key takeaways, base cases, logic summary..."
-                  style={{ ...inputStyle, resize: 'vertical' }}
-                />
-              </div>
-            </div>
+              <button type="button" className="cv-save-btn" onClick={handleSave}>
+                <Save size={15} />
+                <span>Save</span>
+              </button>
+            </>
           ) : (
             <>
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', marginBottom: '6px' }}>
-                  {snippet.time_complexity && (
-                    <span
-                      style={{
-                        fontSize: '11px',
-                        fontFamily: 'var(--font-mono)',
-                        color: '#38bdf8',
-                        background: 'rgba(56, 189, 248, 0.1)',
-                        padding: '2px 7px',
-                        borderRadius: '4px',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '4px'
-                      }}
-                    >
-                      <Clock size={11} /> {snippet.time_complexity}
-                    </span>
-                  )}
-
-                  {snippet.space_complexity && (
-                    <span
-                      style={{
-                        fontSize: '11px',
-                        fontFamily: 'var(--font-mono)',
-                        color: '#a78bfa',
-                        background: 'rgba(167, 139, 250, 0.1)',
-                        padding: '2px 7px',
-                        borderRadius: '4px',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '4px'
-                      }}
-                    >
-                      <HardDrive size={11} /> {snippet.space_complexity}
-                    </span>
-                  )}
-
-                  {Array.isArray(snippet.tags) && snippet.tags.map((t) => (
-                    <span
-                      key={t}
-                      style={{
-                        fontSize: '11px',
-                        color: 'var(--text-dim)',
-                        background: 'var(--bg-raised)',
-                        padding: '2px 6px',
-                        borderRadius: '4px'
-                      }}
-                    >
-                      #{t}
-                    </span>
-                  ))}
-                </div>
-
-                <h2 style={{
-                  margin: '0 0 6px 0',
-                  fontSize: '18px',
-                  fontWeight: 700,
-                  color: 'var(--text-primary)',
-                  letterSpacing: '-0.02em',
-                  lineHeight: 1.3
-                }}>
-                  {snippet.title}
-                </h2>
-
-                {snippet.notes && (
-                  <div style={{
-                    background: 'var(--bg-raised)',
-                    border: '1px solid var(--border)',
-                    borderRadius: 'var(--radius-m)',
-                    padding: '8px 12px',
-                    fontSize: '13px',
-                    color: 'var(--text-body)',
-                    lineHeight: 1.45,
-                    display: 'flex',
-                    alignItems: 'flex-start',
-                    gap: '6px',
-                    marginBottom: '10px'
-                  }}>
-                    <BookOpen size={14} style={{ marginTop: '2px', flexShrink: 0, color: 'var(--text-dim)' }} />
-                    <span>{snippet.notes}</span>
-                  </div>
-                )}
-              </div>
-
-              {/* Code block with Active Recall hide-code toggle */}
-              <div style={{
-                backgroundColor: 'var(--code-bg)',
-                borderRadius: 'var(--radius-m)',
-                border: '1px solid var(--border)',
-                overflow: 'hidden'
-              }}>
-                {/* Code toolbar */}
-                <div style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  padding: '6px 12px',
-                  borderBottom: '1px solid var(--border)',
-                  fontSize: '11px',
-                  color: 'var(--text-dim)'
-                }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <span style={{ fontFamily: 'var(--font-mono)' }}>
-                      {codeLines.length} lines
-                    </span>
-                    <button
-                      onClick={() => setIsCodeHidden(!isCodeHidden)}
-                      title={isCodeHidden ? 'Reveal code' : 'Hide code for active recall'}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '4px',
-                        background: isCodeHidden ? 'rgba(45, 212, 191, 0.15)' : 'transparent',
-                        border: '1px solid var(--border)',
-                        color: isCodeHidden ? 'var(--accent)' : 'var(--text-dim)',
-                        padding: '3px 8px',
-                        borderRadius: 'var(--radius-s)',
-                        fontSize: '11px',
-                        cursor: 'pointer'
-                      }}
-                    >
-                      {isCodeHidden ? <Eye size={12} /> : <EyeOff size={12} />}
-                      <span>{isCodeHidden ? 'Reveal Code' : 'Hide Code'}</span>
-                    </button>
-                  </div>
-
-                  <button
-                    onClick={handleCopy}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '4px',
-                      background: copied ? 'var(--accent-dim)' : 'transparent',
-                      border: '1px solid var(--border)',
-                      color: copied ? 'var(--accent)' : 'var(--text-body)',
-                      padding: '3px 8px',
-                      borderRadius: 'var(--radius-s)',
-                      fontSize: '11px',
-                      fontWeight: 500,
-                      transition: 'all 0.12s ease'
-                    }}
-                  >
-                    {copied ? <Check size={12} /> : <Copy size={12} />}
-                    <span>{copied ? 'Copied' : 'Copy'}</span>
-                  </button>
-                </div>
-
-                {/* Code or Masked Recall Screen */}
-                {isCodeHidden ? (
-                  <div
-                    style={{
-                      padding: '40px 20px',
-                      textAlign: 'center',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      alignItems: 'center',
-                      gap: '12px',
-                      background: 'var(--bg-base)'
-                    }}
-                  >
-                    <EyeOff size={32} style={{ color: 'var(--accent)', opacity: 0.8 }} />
-                    <div>
-                      <p style={{ margin: '0 0 4px', fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)' }}>
-                        Active Recall Mode Active
-                      </p>
-                      <p style={{ margin: 0, fontSize: '12px', color: 'var(--text-dim)', maxWidth: '340px' }}>
-                        Try to recall the implementation, edge cases, and time complexity before checking the code.
-                      </p>
-                    </div>
-                    <button
-                      onClick={() => setIsCodeHidden(false)}
-                      style={{
-                        padding: '8px 16px',
-                        borderRadius: 'var(--radius-m)',
-                        background: 'var(--accent)',
-                        color: '#111113',
-                        border: 'none',
-                        fontWeight: 600,
-                        fontSize: '13px',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '6px',
-                        cursor: 'pointer',
-                        marginTop: '4px'
-                      }}
-                    >
-                      <Eye size={14} /> Reveal Code
-                    </button>
-                  </div>
-                ) : (
-                  <div style={{
-                    display: 'flex',
-                    maxHeight: isFullscreen ? 'calc(100vh - 200px)' : '380px',
-                    overflowY: 'auto',
-                    overflowX: 'auto',
-                    padding: '10px 0'
-                  }}>
-                    <div style={{
-                      padding: '0 10px 0 12px',
-                      userSelect: 'none',
-                      textAlign: 'right',
-                      color: 'var(--text-dim)',
-                      fontFamily: 'var(--font-mono)',
-                      fontSize: '12px',
-                      lineHeight: '20px',
-                      borderRight: '1px solid var(--border)'
-                    }}>
-                      {codeLines.map((_, i) => (
-                        <div key={i}>{i + 1}</div>
-                      ))}
-                    </div>
-
-                    <pre style={{
-                      margin: 0,
-                      padding: '0 14px',
-                      fontFamily: 'var(--font-mono)',
-                      fontSize: '12px',
-                      lineHeight: '20px',
-                      color: 'var(--text-primary)',
-                      flex: 1
-                    }}>
-                      <code dangerouslySetInnerHTML={{ __html: codeHtml }} />
-                    </pre>
-                  </div>
-                )}
-              </div>
-
-              {/* Common Exam Mistake Trap Box */}
-              {snippet.common_mistake && (
-                <div
-                  style={{
-                    padding: '10px 14px',
-                    borderRadius: 'var(--radius-m)',
-                    background: 'rgba(239, 68, 68, 0.08)',
-                    border: '1px solid rgba(239, 68, 68, 0.25)',
-                    display: 'flex',
-                    alignItems: 'flex-start',
-                    gap: '10px'
-                  }}
-                >
-                  <AlertTriangle size={16} style={{ color: '#ef4444', flexShrink: 0, marginTop: '2px' }} />
-                  <div style={{ fontSize: '13px', color: '#fca5a5', lineHeight: 1.45 }}>
-                    <strong style={{ color: '#ef4444' }}>Common Exam Trap: </strong>
-                    {snippet.common_mistake}
-                  </div>
-                </div>
-              )}
-
-              {/* Active Recall Scoring Bar */}
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  flexWrap: 'wrap',
-                  gap: '8px',
-                  padding: '10px 14px',
-                  background: 'var(--bg-raised)',
-                  borderRadius: 'var(--radius-m)',
-                  border: '1px solid var(--border)'
-                }}
+              <button
+                type="button"
+                className="cv-nav-back"
+                onClick={onClose}
+                aria-label={`Back to ${subject?.name || 'list'}`}
               >
-                <div style={{ fontSize: '12px', color: 'var(--text-dim)' }}>
-                  <span>Last reviewed: <strong style={{ color: 'var(--text-body)' }}>{formatLastReviewed(snippet.last_reviewed)}</strong></span>
-                  {(snippet.review_count > 0 || snippet.missed_count > 0) && (
-                    <span style={{ marginLeft: '8px' }}>
-                      (Knew: <strong style={{ color: '#4ade80' }}>{snippet.review_count || 0}</strong> • Missed: <strong style={{ color: '#f87171' }}>{snippet.missed_count || 0}</strong>)
-                    </span>
+                <ArrowLeft size={21} />
+                <span className="cv-breadcrumb">
+                  <span className="cv-breadcrumb-subject">{subject?.name || 'Vault'}</span>
+                  <span className="cv-breadcrumb-slash"> / </span>
+                  <span className="cv-breadcrumb-serial">{paddedSerial}</span>
+                </span>
+              </button>
+
+              <div className="cv-nav-right">
+                <button
+                  type="button"
+                  className={`cv-nav-icon${snippet.is_starred ? ' is-starred' : ''}`}
+                  onClick={handleToggleStar}
+                  aria-label={snippet.is_starred ? 'Remove bookmark' : 'Bookmark snippet'}
+                  title={snippet.is_starred ? 'Remove bookmark' : 'Bookmark'}
+                >
+                  <Star size={20} fill={snippet.is_starred ? '#FFB52E' : 'none'} />
+                </button>
+
+                <div ref={menuRef} className="cv-menu-wrap">
+                  <button
+                    type="button"
+                    className="cv-nav-icon"
+                    onClick={() => setIsMenuOpen((prev) => !prev)}
+                    aria-label="More actions"
+                    aria-expanded={isMenuOpen}
+                    aria-haspopup="menu"
+                  >
+                    <MoreVertical size={20} />
+                  </button>
+
+                  {isMenuOpen && (
+                    <div className="cv-menu" role="menu">
+                      <button type="button" role="menuitem" className="cv-menu-item" onClick={handleOpenEdit}>
+                        <Pencil size={15} />
+                        <span>Edit</span>
+                      </button>
+                      <button type="button" role="menuitem" className="cv-menu-item" onClick={handleShare}>
+                        <Share2 size={15} />
+                        <span>Share</span>
+                      </button>
+                      <button type="button" role="menuitem" className="cv-menu-item" onClick={handleDuplicate}>
+                        <CopyPlus size={15} />
+                        <span>Duplicate</span>
+                      </button>
+                      <button type="button" role="menuitem" className="cv-menu-item" onClick={handleDownloadFile}>
+                        <Download size={15} />
+                        <span>Export file</span>
+                      </button>
+                      <div className="cv-menu-divider" />
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="cv-menu-item is-danger"
+                        onClick={() => {
+                          setIsMenuOpen(false);
+                          setShowDeleteConfirm(true);
+                        }}
+                      >
+                        <Trash2 size={15} />
+                        <span>Delete</span>
+                      </button>
+                    </div>
                   )}
-                </div>
-
-                <div style={{ display: 'flex', gap: '8px' }}>
-                  <button
-                    onClick={() => handleRecallResult('knew')}
-                    style={{
-                      padding: '6px 12px',
-                      borderRadius: 'var(--radius-s)',
-                      background: snippet.recall_score === 'knew' ? '#22c55e' : 'rgba(34, 197, 94, 0.15)',
-                      color: snippet.recall_score === 'knew' ? '#111113' : '#4ade80',
-                      border: '1px solid rgba(34, 197, 94, 0.3)',
-                      fontSize: '12px',
-                      fontWeight: 600,
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '5px',
-                      cursor: 'pointer'
-                    }}
-                  >
-                    <CheckCircle2 size={14} /> I knew it
-                  </button>
-
-                  <button
-                    onClick={() => handleRecallResult('missed')}
-                    style={{
-                      padding: '6px 12px',
-                      borderRadius: 'var(--radius-s)',
-                      background: snippet.recall_score === 'missed' ? '#ef4444' : 'rgba(239, 68, 68, 0.15)',
-                      color: snippet.recall_score === 'missed' ? '#ffffff' : '#f87171',
-                      border: '1px solid rgba(239, 68, 68, 0.3)',
-                      fontSize: '12px',
-                      fontWeight: 600,
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '5px',
-                      cursor: 'pointer'
-                    }}
-                  >
-                    <XCircle size={14} /> Missed it
-                  </button>
                 </div>
               </div>
             </>
           )}
+        </div>
+      </header>
 
-          {/* Delete confirmation */}
-          {showDeleteConfirm && (
-            <div style={{
-              background: 'var(--danger-dim)',
-              border: '1px solid rgba(229, 83, 83, 0.25)',
-              borderRadius: 'var(--radius-m)',
-              padding: '10px 12px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '10px'
-            }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#f08080', fontSize: '13px' }}>
-                <AlertCircle size={16} />
-                <span>Delete permanently?</span>
-              </div>
-              <div style={{ display: 'flex', gap: '6px' }}>
-                <button
-                  onClick={() => setShowDeleteConfirm(false)}
-                  style={{
-                    padding: '5px 10px',
-                    background: 'var(--bg-raised)',
-                    border: '1px solid var(--border)',
-                    borderRadius: 'var(--radius-s)',
-                    color: 'var(--text-body)',
-                    fontSize: '12px'
+      {/* Edit Mode (preserves full live CodeMirror 6 editing + auto-detect) */}
+      {isEditing ? (
+        <main className="cv-scroll">
+          <div className="cv-edit-body">
+            <div>
+              <label style={editLabelStyle}>Title</label>
+              <input
+                type="text"
+                value={editTitle}
+                onChange={(e) => setEditTitle(e.target.value)}
+                placeholder="Binary Search"
+                style={{ ...editInputStyle, fontWeight: 600 }}
+              />
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 96px', gap: '10px' }}>
+              <div>
+                <label style={editLabelStyle}>
+                  Language{' '}
+                  {detectedBadge && (
+                    <span style={{ color: '#D9FF80', textTransform: 'none', fontWeight: 500 }}>
+                      · {detectedBadge}
+                    </span>
+                  )}
+                </label>
+                <select
+                  value={editLanguage}
+                  onChange={(e) => {
+                    setEditLanguage(e.target.value);
+                    setManualLangOverride(true);
+                    setDetectedBadge('');
                   }}
+                  style={editInputStyle}
+                >
+                  {SUPPORTED_LANGUAGES.map((l) => (
+                    <option key={l.id} value={l.id} style={{ background: '#0D0E12' }}>
+                      {l.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label style={editLabelStyle}>Serial #</label>
+                <input
+                  type="number"
+                  min="1"
+                  value={editSerial}
+                  onChange={(e) => setEditSerial(e.target.value)}
+                  style={{ ...editInputStyle, fontFamily: 'var(--font-mono)' }}
+                />
+              </div>
+            </div>
+
+            <div>
+              <label style={editLabelStyle}>Code</label>
+              <CodeEditor
+                value={editCode}
+                onChange={setEditCode}
+                language={editLanguage}
+                onDetectLanguage={handleLanguageDetected}
+                placeholder="// Paste or write your code here..."
+                minHeight="300px"
+                maxHeight="540px"
+              />
+              {editSizeCheck.warning && (
+                <div className="cv-size-warn">
+                  <AlertTriangle size={14} />
+                  <span>{editSizeCheck.warning}</span>
+                </div>
+              )}
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+              <div>
+                <label style={editLabelStyle}>Time complexity</label>
+                <input
+                  type="text"
+                  value={editTimeComplexity}
+                  onChange={(e) => setEditTimeComplexity(e.target.value)}
+                  placeholder="O(log n)"
+                  style={{ ...editInputStyle, fontFamily: 'var(--font-mono)' }}
+                />
+              </div>
+              <div>
+                <label style={editLabelStyle}>Space complexity</label>
+                <input
+                  type="text"
+                  value={editSpaceComplexity}
+                  onChange={(e) => setEditSpaceComplexity(e.target.value)}
+                  placeholder="O(1)"
+                  style={{ ...editInputStyle, fontFamily: 'var(--font-mono)' }}
+                />
+              </div>
+            </div>
+
+            <div>
+              <label style={editLabelStyle}>Tags (comma-separated)</label>
+              <input
+                type="text"
+                value={editTags}
+                onChange={(e) => setEditTags(e.target.value)}
+                placeholder="Searching, Arrays"
+                style={editInputStyle}
+              />
+            </div>
+
+            <div>
+              <label style={editLabelStyle}>Common exam trap</label>
+              <textarea
+                rows={2}
+                value={editCommonMistake}
+                onChange={(e) => setEditCommonMistake(e.target.value)}
+                placeholder="e.g. Overflow in (low + high) / 2"
+                style={{ ...editInputStyle, resize: 'vertical' }}
+              />
+            </div>
+
+            <div>
+              <label style={editLabelStyle}>Notes / explanation</label>
+              <textarea
+                rows={4}
+                value={editNotes}
+                onChange={(e) => setEditNotes(e.target.value)}
+                placeholder="Algorithm explanation, edge cases, key takeaways..."
+                style={{ ...editInputStyle, resize: 'vertical' }}
+              />
+            </div>
+          </div>
+        </main>
+      ) : (
+        <>
+          {/* Delete confirmation banner */}
+          {showDeleteConfirm && (
+            <div className="cv-delete-banner">
+              <div className="cv-delete-msg">
+                <AlertCircle size={16} color="#E06C75" />
+                <span>Move this snippet to Trash?</span>
+              </div>
+              <div className="cv-delete-actions">
+                <button
+                  type="button"
+                  className="cv-delete-cancel"
+                  onClick={() => setShowDeleteConfirm(false)}
                 >
                   Cancel
                 </button>
                 <button
+                  type="button"
+                  className="cv-delete-confirm"
                   onClick={() => {
                     onDeleteSnippet(snippet.id);
                     onClose();
-                    onShowToast('Deleted');
-                  }}
-                  style={{
-                    padding: '5px 12px',
-                    background: 'var(--danger)',
-                    border: 'none',
-                    borderRadius: 'var(--radius-s)',
-                    color: '#fff',
-                    fontSize: '12px',
-                    fontWeight: 600
                   }}
                 >
                   Delete
@@ -840,136 +737,281 @@ export default function CodeDetailModal({
               </div>
             </div>
           )}
-        </div>
 
-        {/* Footer actions */}
-        <div style={{
-          padding: '10px 14px',
-          borderTop: '1px solid var(--border)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '8px',
-          flexWrap: 'wrap'
-        }}>
-          {isEditing ? (
-            <div style={{ display: 'flex', gap: '8px', width: '100%', justifyContent: 'flex-end' }}>
+          {/* Main scrollable body (native 1:1 scroll — zero flickering collapse) */}
+          <main ref={mainScrollRef} className="cv-scroll">
+            <div className="cv-hero-inner">
+              <h1 className="cv-title">{snippet.title}</h1>
+              <p className="cv-meta">{metaLine}</p>
+            </div>
+
+            <div className="cv-tabs-sticky">
+              <div className="cv-tabs" role="tablist" aria-label="Snippet views">
+                {[
+                  { id: 'code', label: 'Code' },
+                  { id: 'notes', label: 'Notes' },
+                  { id: 'details', label: 'Details' }
+                ].map((tab) => {
+                  const isActive = activeTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={isActive}
+                      className={`cv-tab${isActive ? ' is-active' : ''}`}
+                      onClick={() => handleTabSwitch(tab.id)}
+                    >
+                      {tab.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            {activeTab === 'code' && (
+              <div className="cv-code-tab">
+                {/* Compact 44px edge-to-edge Code Toolbar */}
+                <div
+                  className="cv-toolbar"
+                  style={{
+                    backgroundColor: themeMeta.headerBg,
+                    borderBottomColor: themeMeta.border
+                  }}
+                >
+                  <span className="cv-toolbar-lang">{langDisplay}</span>
+
+                  <div className="cv-toolbar-actions">
+                    <button
+                      type="button"
+                      className="cv-aa-btn"
+                      onClick={() => setIsSettingsOpen(true)}
+                      aria-label="Reading settings"
+                      title="Reading settings"
+                    >
+                      Aa
+                    </button>
+                    <button
+                      type="button"
+                      className="cv-icon-btn"
+                      onClick={enterFocusMode}
+                      aria-label="Fullscreen focus mode"
+                      title="Focus mode"
+                    >
+                      <Maximize2 size={18} />
+                    </button>
+                    <button
+                      type="button"
+                      className={`cv-icon-btn${copied ? ' is-copied' : ''}`}
+                      onClick={handleCopy}
+                      aria-label="Copy code"
+                      title="Copy code"
+                    >
+                      {copied ? <Check size={18} /> : <Copy size={18} />}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Code Surface or Active Recall State */}
+                {isCodeHidden ? (
+                  <div className="cv-recall-mask cv-recall-fullscreen-pane">
+                    <EyeOff size={28} color="#D9FF80" />
+                    <p className="cv-recall-title">Code hidden for recall</p>
+                    <p className="cv-recall-sub">
+                      Walk through the logic, edge cases, and complexity before revealing.
+                    </p>
+                    <button
+                      type="button"
+                      className="cv-recall-btn"
+                      onClick={() => setIsCodeHidden(false)}
+                    >
+                      <Eye size={16} /> Reveal code
+                    </button>
+
+                    <div className="cv-recall-score-row">
+                      <button
+                        type="button"
+                        className={`cv-score-btn is-knew${snippet.recall_score === 'knew' ? ' is-selected' : ''}`}
+                        onClick={() => handleRecallResult('knew')}
+                      >
+                        <CheckCircle2 size={15} /> I knew it
+                      </button>
+                      <button
+                        type="button"
+                        className={`cv-score-btn is-missed${snippet.recall_score === 'missed' ? ' is-selected' : ''}`}
+                        onClick={() => handleRecallResult('missed')}
+                      >
+                        <XCircle size={15} /> Missed it
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <CodeSurface
+                    code={snippet.code || ''}
+                    language={normLang}
+                    prefs={prefs}
+                    scrollRef={codeHorizRef}
+                    padBottom
+                  />
+                )}
+              </div>
+            )}
+
+            {activeTab === 'notes' && (
+              <div className="cv-pane">
+                {snippet.notes ? (
+                  <section className="cv-note-section">
+                    <h2 className="cv-section-heading">Explanation & Notes</h2>
+                    <p className="cv-note-text">{snippet.notes}</p>
+                  </section>
+                ) : (
+                  <div className="cv-empty-pane">
+                    <p>No notes added yet.</p>
+                    <button type="button" className="cv-text-link" onClick={handleOpenEdit}>
+                      Add notes
+                    </button>
+                  </div>
+                )}
+
+                {snippet.common_mistake && (
+                  <section className="cv-trap-box">
+                    <AlertTriangle size={16} color="#E06C75" style={{ flexShrink: 0, marginTop: '2px' }} />
+                    <div>
+                      <strong className="cv-trap-label">Common Exam Trap</strong>
+                      <p className="cv-trap-text">{snippet.common_mistake}</p>
+                    </div>
+                  </section>
+                )}
+
+                <section className="cv-note-section cv-recall-card">
+                  <div className="cv-recall-card-meta">
+                    <h2 className="cv-section-heading">Recall Check</h2>
+                    <span className="cv-meta-muted">
+                      Last reviewed: {formatLastReviewed(snippet.last_reviewed)}
+                    </span>
+                  </div>
+                  <div className="cv-recall-score-row">
+                    <button
+                      type="button"
+                      className={`cv-score-btn is-knew${snippet.recall_score === 'knew' ? ' is-selected' : ''}`}
+                      onClick={() => handleRecallResult('knew')}
+                    >
+                      <CheckCircle2 size={15} /> I knew it
+                    </button>
+                    <button
+                      type="button"
+                      className={`cv-score-btn is-missed${snippet.recall_score === 'missed' ? ' is-selected' : ''}`}
+                      onClick={() => handleRecallResult('missed')}
+                    >
+                      <XCircle size={15} /> Missed it
+                    </button>
+                  </div>
+                </section>
+              </div>
+            )}
+
+            {activeTab === 'details' && (
+              <div className="cv-pane">
+                <dl className="cv-details-list">
+                  <div className="cv-detail-row">
+                    <dt>Subject</dt>
+                    <dd>{subject?.name || '—'}</dd>
+                  </div>
+                  <div className="cv-detail-row">
+                    <dt>Serial number</dt>
+                    <dd className="is-mono">#{paddedSerial}</dd>
+                  </div>
+                  <div className="cv-detail-row">
+                    <dt>Language</dt>
+                    <dd>{langDisplay}</dd>
+                  </div>
+                  <div className="cv-detail-row">
+                    <dt>Line count</dt>
+                    <dd className="is-mono">{lineCount}</dd>
+                  </div>
+                  <div className="cv-detail-row">
+                    <dt>Time complexity</dt>
+                    <dd className="is-mono">{snippet.time_complexity || '—'}</dd>
+                  </div>
+                  <div className="cv-detail-row">
+                    <dt>Space complexity</dt>
+                    <dd className="is-mono">{snippet.space_complexity || '—'}</dd>
+                  </div>
+                  <div className="cv-detail-row">
+                    <dt>Topic tags</dt>
+                    <dd>
+                      {Array.isArray(snippet.tags) && snippet.tags.length > 0
+                        ? snippet.tags.join(', ')
+                        : '—'}
+                    </dd>
+                  </div>
+                  <div className="cv-detail-row">
+                    <dt>Revision stats</dt>
+                    <dd>
+                      Knew {snippet.review_count || 0} · Missed {snippet.missed_count || 0}
+                    </dd>
+                  </div>
+                  <div className="cv-detail-row">
+                    <dt>Last reviewed</dt>
+                    <dd>{formatLastReviewed(snippet.last_reviewed)}</dd>
+                  </div>
+                  {(snippet.created_at || snippet.createdAt) && (
+                    <div className="cv-detail-row">
+                      <dt>Created</dt>
+                      <dd>{formatDate(snippet.created_at || snippet.createdAt)}</dd>
+                    </div>
+                  )}
+                  {snippet.updated_at && (
+                    <div className="cv-detail-row">
+                      <dt>Modified</dt>
+                      <dd>{formatDate(snippet.updated_at)}</dd>
+                    </div>
+                  )}
+                </dl>
+              </div>
+            )}
+          </main>
+
+          {/* Fixed Bottom Action Bar */}
+          <footer className="cv-bottom-bar">
+            <div className="cv-bottom-inner">
               <button
-                onClick={() => setIsEditing(false)}
-                style={{
-                  padding: '7px 14px',
-                  background: 'var(--bg-raised)',
-                  border: '1px solid var(--border)',
-                  borderRadius: 'var(--radius-m)',
-                  color: 'var(--text-body)',
-                  fontSize: '13px',
-                  fontWeight: 500
-                }}
+                type="button"
+                className="cv-btn-edit"
+                onClick={handleOpenEdit}
               >
-                Cancel
+                <Pencil size={16} />
+                <span>Edit</span>
               </button>
+
               <button
-                onClick={handleSave}
-                style={{
-                  padding: '7px 16px',
-                  background: 'var(--accent)',
-                  border: 'none',
-                  borderRadius: 'var(--radius-m)',
-                  color: '#111113',
-                  fontSize: '13px',
-                  fontWeight: 600,
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '5px'
-                }}
+                type="button"
+                className="cv-btn-recall"
+                onClick={handleTestRecallClick}
               >
-                <Save size={14} />
-                Save
+                {activeTab === 'code' && isCodeHidden ? (
+                  <>
+                    <Eye size={17} />
+                    <span>Reveal code</span>
+                  </>
+                ) : (
+                  <>
+                    <EyeOff size={17} />
+                    <span>Test recall</span>
+                  </>
+                )}
               </button>
             </div>
-          ) : (
-            <>
-              <div style={{ display: 'flex', gap: '6px' }}>
-                <button
-                  onClick={handleDownloadFile}
-                  title="Download file"
-                  style={{
-                    padding: '6px 10px',
-                    background: 'transparent',
-                    border: '1px solid var(--border)',
-                    borderRadius: 'var(--radius-s)',
-                    color: 'var(--text-dim)',
-                    fontSize: '12px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '4px'
-                  }}
-                >
-                  <Download size={13} />
-                  <span className="hide-on-small-mobile">Export</span>
-                </button>
-                <button
-                  onClick={() => setShowDeleteConfirm(true)}
-                  title="Delete"
-                  style={{
-                    padding: '6px 10px',
-                    background: 'var(--danger-dim)',
-                    border: '1px solid rgba(229, 83, 83, 0.2)',
-                    borderRadius: 'var(--radius-s)',
-                    color: '#e55353',
-                    fontSize: '12px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '4px'
-                  }}
-                >
-                  <Trash2 size={13} />
-                  <span className="hide-on-small-mobile">Delete</span>
-                </button>
-              </div>
+          </footer>
 
-              <div style={{ display: 'flex', gap: '6px' }}>
-                <button
-                  onClick={() => setIsEditing(true)}
-                  style={{
-                    padding: '7px 12px',
-                    background: 'var(--bg-raised)',
-                    border: '1px solid var(--border)',
-                    borderRadius: 'var(--radius-m)',
-                    color: 'var(--text-primary)',
-                    fontSize: '13px',
-                    fontWeight: 500,
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '5px'
-                  }}
-                >
-                  <Edit3 size={13} />
-                  Edit
-                </button>
-                <button
-                  onClick={handleCopy}
-                  style={{
-                    padding: '7px 14px',
-                    background: 'var(--accent)',
-                    border: 'none',
-                    borderRadius: 'var(--radius-m)',
-                    color: '#111113',
-                    fontSize: '13px',
-                    fontWeight: 600,
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '5px'
-                  }}
-                >
-                  {copied ? <Check size={14} /> : <Copy size={14} />}
-                  <span>{copied ? 'Copied' : 'Copy'}</span>
-                </button>
-              </div>
-            </>
-          )}
-        </div>
-      </div>
+          <ReadingSettingsSheet
+            open={isSettingsOpen}
+            onClose={() => setIsSettingsOpen(false)}
+            prefs={prefs}
+            updatePref={updatePref}
+            resetPrefs={resetPrefs}
+          />
+        </>
+      )}
     </div>
   );
 }

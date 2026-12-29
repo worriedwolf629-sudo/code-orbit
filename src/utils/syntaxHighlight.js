@@ -1,42 +1,33 @@
-import Prism from 'prismjs';
-
-// Import essential language syntaxes
-import 'prismjs/components/prism-clike.js';
-import 'prismjs/components/prism-javascript.js';
-import 'prismjs/components/prism-java.js';
-import 'prismjs/components/prism-c.js';
-import 'prismjs/components/prism-cpp.js';
-import 'prismjs/components/prism-python.js';
-import 'prismjs/components/prism-sql.js';
+import { normalizeLanguage } from './languageDetect';
 
 export const SUPPORTED_LANGUAGES = [
-  { id: 'java', name: 'Java', color: '#f59e0b' },
-  { id: 'cpp', name: 'C++', color: '#06b6d4' },
   { id: 'c', name: 'C', color: '#64748b' },
-  { id: 'python', name: 'Python', color: '#3b82f6' },
-  { id: 'javascript', name: 'JavaScript', color: '#eab308' },
-  { id: 'sql', name: 'SQL', color: '#10b981' },
-  { id: 'plaintext', name: 'Plain Text', color: '#94a3b8' }
+  { id: 'cpp', name: 'C++', color: '#56B6C2' },
+  { id: 'java', name: 'Java', color: '#D19A66' },
+  { id: 'python', name: 'Python', color: '#61AFEF' },
+  { id: 'javascript', name: 'JavaScript', color: '#E5C07B' },
+  { id: 'typescript', name: 'TypeScript', color: '#61AFEF' },
+  { id: 'jsx', name: 'JSX', color: '#56B6C2' },
+  { id: 'tsx', name: 'TSX', color: '#56B6C2' },
+  { id: 'sql', name: 'SQL', color: '#98C379' },
+  { id: 'html', name: 'HTML', color: '#E06C75' },
+  { id: 'css', name: 'CSS', color: '#C678DD' },
+  { id: 'json', name: 'JSON', color: '#D19A66' },
+  { id: 'bash', name: 'Bash', color: '#98C379' },
+  { id: 'go', name: 'Go', color: '#56B6C2' },
+  { id: 'rust', name: 'Rust', color: '#E06C75' },
+  { id: 'kotlin', name: 'Kotlin', color: '#C678DD' },
+  { id: 'csharp', name: 'C#', color: '#C678DD' },
+  { id: 'php', name: 'PHP', color: '#61AFEF' },
+  { id: 'ruby', name: 'Ruby', color: '#E06C75' },
+  { id: 'xml', name: 'XML', color: '#E06C75' },
+  { id: 'yaml', name: 'YAML', color: '#98C379' },
+  { id: 'markdown', name: 'Markdown', color: '#ABB2BF' },
+  { id: 'plaintext', name: 'Plain Text', color: '#8B949E' }
 ];
 
-export function highlightCode(code, language = 'java') {
-  if (!code) return '';
-  const langKey = language.toLowerCase();
-  const grammar = Prism.languages[langKey] || Prism.languages.javascript || Prism.languages.clike;
-  
-  try {
-    return Prism.highlight(code, grammar, langKey);
-  } catch (err) {
-    console.warn('Prism highlight error, falling back:', err);
-    return escapeHtml(code);
-  }
-}
-
-function escapeHtml(str) {
-  return str
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#039;');
+export function getLanguageLabel(language = 'plaintext') {
+  const norm = normalizeLanguage(language);
+  const found = SUPPORTED_LANGUAGES.find((l) => l.id === norm);
+  return found ? found.name.toLowerCase() : 'text';
 }

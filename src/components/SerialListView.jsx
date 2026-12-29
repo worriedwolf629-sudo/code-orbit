@@ -7,11 +7,7 @@ import {
   Search,
   Plus,
   ArrowUpDown,
-  Star,
-  Clock,
-  HardDrive,
-  AlertTriangle,
-  Filter
+  Star
 } from 'lucide-react';
 import { copyToClipboard } from '../utils/clipboard';
 
@@ -31,7 +27,6 @@ export default function SerialListView({
   const [starredOnly, setStarredOnly] = useState(false);
   const [selectedTag, setSelectedTag] = useState(null);
 
-  // Extract all unique tags in this subject
   const allTags = Array.from(
     new Set(
       (Array.isArray(snippets) ? snippets : []).flatMap((s) => (Array.isArray(s.tags) ? s.tags : []))
@@ -64,8 +59,8 @@ export default function SerialListView({
     const res = await copyToClipboard(snippet.code || '');
     if (res.success) {
       setCopiedId(snippet.id);
-      onShowToast(`Copied "${snippet.title || 'snippet'}"`);
-      setTimeout(() => setCopiedId(null), 2000);
+      onShowToast('Copied to clipboard');
+      setTimeout(() => setCopiedId(null), 1800);
     } else {
       onShowToast('Copy failed, select manually');
     }
@@ -80,18 +75,18 @@ export default function SerialListView({
       updated_at: new Date().toISOString()
     };
     onUpdateSnippet(updated);
-    onShowToast(updated.is_starred ? 'Added to Exam List ⭐' : 'Removed from Exam List');
+    onShowToast(updated.is_starred ? 'Added to Exam List' : 'Removed from Exam List');
   };
 
   const starredCount = (Array.isArray(snippets) ? snippets : []).filter((s) => s.is_starred).length;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-      {/* Search and sort */}
-      <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-        <div style={{ flex: 1, position: 'relative' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+      {/* Clean filter row */}
+      <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+        <div style={{ flex: 1, minWidth: 0, position: 'relative' }}>
           <Search
-            size={15}
+            size={14}
             style={{
               position: 'absolute',
               left: '10px',
@@ -103,44 +98,44 @@ export default function SerialListView({
           />
           <input
             type="text"
-            placeholder={`Search ${subject.name}...`}
+            placeholder={`Filter ${subject.name}...`}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             style={{
               width: '100%',
-              padding: '9px 10px 9px 32px',
+              minHeight: '38px',
+              padding: '7px 10px 7px 30px',
               background: 'var(--bg-surface)',
               border: '1px solid var(--border)',
               borderRadius: 'var(--radius-m)',
               color: 'var(--text-primary)',
-              fontSize: '13px',
-              outline: 'none',
-              transition: 'border-color 0.12s ease'
+              fontSize: '13px'
             }}
           />
         </div>
 
-        {/* Exam List Quick Filter Button */}
         <button
           onClick={() => setStarredOnly(!starredOnly)}
-          title="Filter only Starred / Exam snippets"
-          aria-label="Exam List filter"
+          title="Exam List (starred)"
+          aria-label="Filter starred snippets"
           style={{
-            padding: '8px 12px',
+            minHeight: '38px',
+            padding: '0 10px',
             background: starredOnly ? '#f59e0b' : 'var(--bg-surface)',
             border: starredOnly ? '1px solid #f59e0b' : '1px solid var(--border)',
             borderRadius: 'var(--radius-m)',
-            color: starredOnly ? '#111113' : 'var(--text-body)',
-            display: 'flex',
+            color: starredOnly ? '#0f0f12' : 'var(--text-body)',
+            display: 'inline-flex',
             alignItems: 'center',
-            gap: '5px',
+            gap: '4px',
             fontSize: '12px',
             fontWeight: 600,
-            whiteSpace: 'nowrap'
+            whiteSpace: 'nowrap',
+            flexShrink: 0
           }}
         >
-          <Star size={13} fill={starredOnly ? '#111113' : 'none'} />
-          <span>Exam List {starredCount > 0 ? `(${starredCount})` : ''}</span>
+          <Star size={13} fill={starredOnly ? '#0f0f12' : 'none'} />
+          <span>{starredCount}</span>
         </button>
 
         <button
@@ -148,81 +143,71 @@ export default function SerialListView({
           title={`Sort: ${sortAsc ? '1 to N' : 'N to 1'}`}
           aria-label="Toggle sort order"
           style={{
-            padding: '9px 10px',
+            minHeight: '38px',
+            width: '38px',
             background: 'var(--bg-surface)',
             border: '1px solid var(--border)',
             borderRadius: 'var(--radius-m)',
             color: 'var(--text-body)',
-            display: 'flex',
+            display: 'inline-flex',
             alignItems: 'center',
-            gap: '4px',
-            fontSize: '12px'
+            justifyContent: 'center',
+            flexShrink: 0
           }}
         >
           <ArrowUpDown size={14} />
-          <span className="hide-on-small-mobile">#{sortAsc ? '1-N' : 'N-1'}</span>
         </button>
       </div>
 
-      {/* Tag Filter Chips Bar */}
+      {/* Subtle tag chips */}
       {allTags.length > 0 && (
-        <div style={{ display: 'flex', gap: '5px', overflowX: 'auto', alignItems: 'center', paddingBottom: '2px' }}>
-          <span style={{ fontSize: '11px', color: 'var(--text-dim)', display: 'flex', alignItems: 'center', gap: '3px' }}>
-            <Filter size={10} /> Tags:
-          </span>
+        <div
+          style={{
+            display: 'flex',
+            gap: '5px',
+            overflowX: 'auto',
+            scrollbarWidth: 'none',
+            paddingBottom: '2px'
+          }}
+        >
           <button
             onClick={() => setSelectedTag(null)}
             style={{
-              padding: '3px 8px',
-              borderRadius: '12px',
-              background: selectedTag === null ? 'var(--accent-dim)' : 'transparent',
-              border: selectedTag === null ? '1px solid var(--accent)' : '1px solid var(--border)',
-              color: selectedTag === null ? 'var(--accent)' : 'var(--text-dim)',
-              fontSize: '11px',
-              fontWeight: 500,
-              whiteSpace: 'nowrap'
+              padding: '3px 9px',
+              borderRadius: '999px',
+              background: selectedTag === null ? 'var(--bg-raised)' : 'transparent',
+              color: selectedTag === null ? 'var(--text-primary)' : 'var(--text-dim)',
+              fontSize: '11.5px',
+              fontWeight: selectedTag === null ? 600 : 400,
+              whiteSpace: 'nowrap',
+              flexShrink: 0
             }}
           >
             All
           </button>
-          {allTags.map((tag) => (
-            <button
-              key={tag}
-              onClick={() => setSelectedTag(selectedTag === tag ? null : tag)}
-              style={{
-                padding: '3px 8px',
-                borderRadius: '12px',
-                background: selectedTag === tag ? 'var(--accent-dim)' : 'transparent',
-                border: selectedTag === tag ? '1px solid var(--accent)' : '1px solid var(--border)',
-                color: selectedTag === tag ? 'var(--accent)' : 'var(--text-dim)',
-                fontSize: '11px',
-                fontWeight: 500,
-                whiteSpace: 'nowrap'
-              }}
-            >
-              #{tag}
-            </button>
-          ))}
+          {allTags.map((tag) => {
+            const active = selectedTag === tag;
+            return (
+              <button
+                key={tag}
+                onClick={() => setSelectedTag(active ? null : tag)}
+                style={{
+                  padding: '3px 9px',
+                  borderRadius: '999px',
+                  background: active ? 'var(--accent-dim)' : 'transparent',
+                  color: active ? 'var(--accent)' : 'var(--text-dim)',
+                  fontSize: '11.5px',
+                  fontWeight: active ? 500 : 400,
+                  whiteSpace: 'nowrap',
+                  flexShrink: 0
+                }}
+              >
+                #{tag}
+              </button>
+            );
+          })}
         </div>
       )}
-
-      {/* Count */}
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          fontSize: '12px',
-          color: 'var(--text-dim)',
-          padding: '0 2px'
-        }}
-      >
-        <span>
-          {sortedSnippets.length} of {snippets.length} in{' '}
-          <span style={{ color: subject.color }}>{subject.name}</span>
-        </span>
-        <span>Tap to view</span>
-      </div>
 
       {/* Empty state */}
       {sortedSnippets.length === 0 && (
@@ -232,25 +217,25 @@ export default function SerialListView({
             padding: '40px 20px',
             background: 'var(--bg-surface)',
             borderRadius: 'var(--radius-l)',
-            border: '1px dashed var(--border-focus)'
+            border: '1px solid var(--border)'
           }}
         >
           <p style={{ fontSize: '15px', color: 'var(--text-primary)', fontWeight: 600, marginBottom: '6px' }}>
-            {searchQuery ? 'No results' : `No snippets in ${subject.name}`}
+            {searchQuery || starredOnly || selectedTag ? 'No matching snippets' : `No snippets in ${subject.name}`}
           </p>
-          <p style={{ fontSize: '13px', color: 'var(--text-body)', marginBottom: '16px', maxWidth: '260px', marginLeft: 'auto', marginRight: 'auto' }}>
-            {searchQuery
-              ? 'Try different keywords or clear the search.'
-              : 'Add your first code snippet to get started.'}
+          <p style={{ fontSize: '13px', color: 'var(--text-dim)', marginBottom: '16px' }}>
+            {searchQuery || starredOnly || selectedTag
+              ? 'Try clearing your filter or search.'
+              : 'Tap New to add your first snippet.'}
           </p>
           <button
             onClick={onAddNewSnippet}
             style={{
-              padding: '8px 16px',
+              minHeight: '40px',
+              padding: '0 16px',
               background: 'var(--accent)',
-              border: 'none',
               borderRadius: 'var(--radius-m)',
-              color: '#111113',
+              color: '#0f0f12',
               fontWeight: 600,
               fontSize: '13px',
               display: 'inline-flex',
@@ -264,148 +249,88 @@ export default function SerialListView({
         </div>
       )}
 
-      {/* Snippet cards */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-        {sortedSnippets.map((item, index) => {
-          const lines = item.code.split('\n');
-          const lineCount = lines.length;
-          const previewSnippet = lines.slice(0, 3).join('\n');
-          const isCopied = copiedId === item.id;
+      {/* Compact title-only list */}
+      {sortedSnippets.length > 0 && (
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            background: 'var(--bg-surface)',
+            borderRadius: 'var(--radius-l)',
+            border: '1px solid var(--border)',
+            overflow: 'hidden'
+          }}
+        >
+          {sortedSnippets.map((item, index) => {
+            const isCopied = copiedId === item.id;
+            const isLast = index === sortedSnippets.length - 1;
 
-          return (
-            <div
-              key={item.id}
-              onClick={() => onSelectSnippet(item)}
-              className="serial-card-item"
-              style={{
-                background: 'var(--bg-surface)',
-                borderRadius: 'var(--radius-l)',
-                border: '1px solid var(--border)',
-                padding: '12px',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '10px',
-                cursor: 'pointer'
-              }}
-            >
-              {/* Top: serial, heading, actions */}
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px' }}>
+            return (
+              <div
+                key={item.id}
+                onClick={() => onSelectSnippet(item)}
+                className="serial-card-item"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '8px',
+                  minHeight: '50px',
+                  padding: '10px 10px 10px 12px',
+                  borderBottom: isLast ? 'none' : '1px solid var(--border)',
+                  cursor: 'pointer'
+                }}
+              >
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flex: 1, minWidth: 0 }}>
-                  {/* Serial number */}
                   <span
                     style={{
                       fontFamily: 'var(--font-mono)',
                       fontSize: '12px',
                       fontWeight: 600,
                       color: subject.color || 'var(--accent)',
-                      background: `${subject.color || 'var(--accent)'}14`,
-                      padding: '4px 8px',
-                      borderRadius: 'var(--radius-s)',
-                      flexShrink: 0
+                      flexShrink: 0,
+                      width: '22px'
                     }}
                   >
                     {String(item.serialNumber || index + 1).padStart(2, '0')}
                   </span>
 
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <h4 style={{
-                      margin: '0 0 3px 0',
-                      fontSize: '14px',
-                      fontWeight: 600,
+                  <span
+                    style={{
+                      fontSize: '14.5px',
+                      fontWeight: 500,
                       color: 'var(--text-primary)',
-                      lineHeight: 1.3,
-                      wordBreak: 'break-word'
-                    }}>
-                      {item.title}
-                    </h4>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                      <span style={{
-                        fontSize: '10px',
-                        fontWeight: 600,
-                        padding: '1px 6px',
-                        borderRadius: '3px',
-                        background: 'rgba(255, 255, 255, 0.06)',
-                        color: 'var(--text-body)',
-                        textTransform: 'uppercase',
-                        fontFamily: 'var(--font-mono)'
-                      }}>
-                        {item.language || 'code'}
-                      </span>
-                      <span style={{ fontSize: '11px', color: 'var(--text-dim)' }}>
-                        {lineCount} lines
-                      </span>
-
-                      {item.time_complexity && (
-                        <span style={{
-                          fontSize: '10px',
-                          fontFamily: 'var(--font-mono)',
-                          color: '#38bdf8',
-                          background: 'rgba(56, 189, 248, 0.1)',
-                          padding: '1px 5px',
-                          borderRadius: '3px',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '2px'
-                        }}>
-                          <Clock size={10} /> {item.time_complexity}
-                        </span>
-                      )}
-
-                      {item.space_complexity && (
-                        <span style={{
-                          fontSize: '10px',
-                          fontFamily: 'var(--font-mono)',
-                          color: '#a78bfa',
-                          background: 'rgba(167, 139, 250, 0.1)',
-                          padding: '1px 5px',
-                          borderRadius: '3px',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '2px'
-                        }}>
-                          <HardDrive size={10} /> {item.space_complexity}
-                        </span>
-                      )}
-
-                      {Array.isArray(item.tags) && item.tags.slice(0, 3).map((t) => (
-                        <span key={t} style={{
-                          fontSize: '10px',
-                          color: 'var(--text-dim)',
-                          background: 'var(--bg-raised)',
-                          padding: '1px 5px',
-                          borderRadius: '3px'
-                        }}>
-                          #{t}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
+                      lineHeight: 1.35,
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                      minWidth: 0
+                    }}
+                  >
+                    {item.title}
+                  </span>
                 </div>
 
-                {/* Actions */}
                 <div
-                  style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}
+                  style={{ display: 'flex', alignItems: 'center', gap: '2px', flexShrink: 0 }}
                   onClick={(e) => e.stopPropagation()}
                 >
-                  {/* Star / Exam List Toggle Button */}
                   <button
                     onClick={(e) => handleToggleStar(e, item)}
-                    title={item.is_starred ? 'Remove from Exam List' : 'Add to Exam List'}
+                    title={item.is_starred ? 'Unstar' : 'Star for exam'}
                     aria-label="Star snippet"
                     style={{
                       width: '30px',
                       height: '30px',
                       borderRadius: 'var(--radius-s)',
-                      border: item.is_starred ? '1px solid rgba(245, 158, 11, 0.4)' : '1px solid var(--border)',
-                      background: item.is_starred ? 'rgba(245, 158, 11, 0.15)' : 'transparent',
+                      background: 'transparent',
                       color: item.is_starred ? '#f59e0b' : 'var(--text-dim)',
                       display: 'flex',
                       alignItems: 'center',
-                      justifyContent: 'center',
-                      transition: 'all 0.12s ease'
+                      justifyContent: 'center'
                     }}
                   >
-                    <Star size={13} fill={item.is_starred ? '#f59e0b' : 'none'} />
+                    <Star size={14} fill={item.is_starred ? '#f59e0b' : 'none'} />
                   </button>
 
                   <button
@@ -416,133 +341,56 @@ export default function SerialListView({
                       width: '30px',
                       height: '30px',
                       borderRadius: 'var(--radius-s)',
-                      border: '1px solid var(--border)',
                       background: isCopied ? 'var(--accent-dim)' : 'transparent',
                       color: isCopied ? 'var(--accent)' : 'var(--text-dim)',
                       display: 'flex',
                       alignItems: 'center',
-                      justifyContent: 'center',
-                      transition: 'all 0.12s ease'
+                      justifyContent: 'center'
                     }}
                   >
-                    {isCopied ? <Check size={13} /> : <Copy size={13} />}
+                    {isCopied ? <Check size={14} /> : <Copy size={14} />}
                   </button>
 
-                  <div style={{ display: 'flex', flexDirection: 'column' }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', marginLeft: '2px' }}>
                     <button
                       onClick={() => onMoveSnippet(item.id, -1)}
-                      title="Move up"
-                      aria-label="Move snippet up"
+                      aria-label="Move up"
                       disabled={index === 0}
                       style={{
                         width: '22px',
-                        height: '15px',
+                        height: '16px',
                         background: 'transparent',
-                        border: 'none',
-                        color: index === 0 ? 'var(--border)' : 'var(--text-dim)',
+                        color: 'var(--text-dim)',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center'
                       }}
                     >
-                      <ChevronUp size={12} />
+                      <ChevronUp size={13} />
                     </button>
                     <button
                       onClick={() => onMoveSnippet(item.id, 1)}
-                      title="Move down"
-                      aria-label="Move snippet down"
+                      aria-label="Move down"
                       disabled={index === sortedSnippets.length - 1}
                       style={{
                         width: '22px',
-                        height: '15px',
+                        height: '16px',
                         background: 'transparent',
-                        border: 'none',
-                        color: index === sortedSnippets.length - 1 ? 'var(--border)' : 'var(--text-dim)',
+                        color: 'var(--text-dim)',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center'
                       }}
                     >
-                      <ChevronDown size={12} />
+                      <ChevronDown size={13} />
                     </button>
                   </div>
                 </div>
               </div>
-
-              {/* Code preview */}
-              <div
-                style={{
-                  background: 'var(--code-bg)',
-                  borderRadius: 'var(--radius-s)',
-                  padding: '8px 10px',
-                  border: '1px solid var(--border)',
-                  fontSize: '11px',
-                  fontFamily: 'var(--font-mono)',
-                  color: 'var(--text-body)',
-                  overflow: 'hidden',
-                  maxHeight: '56px',
-                  lineHeight: 1.45,
-                  position: 'relative'
-                }}
-              >
-                <pre style={{ margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>
-                  {previewSnippet}
-                </pre>
-                <div
-                  style={{
-                    position: 'absolute',
-                    bottom: 0,
-                    left: 0,
-                    right: 0,
-                    height: '20px',
-                    background: 'linear-gradient(to bottom, transparent, var(--code-bg))',
-                    pointerEvents: 'none'
-                  }}
-                />
-              </div>
-
-              {/* Footer */}
-              <div style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                fontSize: '11px',
-                color: 'var(--text-dim)'
-              }}>
-                <span>{item.createdAt || ''}</span>
-                <span style={{ color: 'var(--text-body)', fontWeight: 500 }}>
-                  Open
-                </span>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-
-      {/* FAB */}
-      <button
-        onClick={onAddNewSnippet}
-        title="Add code snippet"
-        aria-label="Add code snippet"
-        style={{
-          position: 'fixed',
-          bottom: '20px',
-          right: '16px',
-          width: '48px',
-          height: '48px',
-          borderRadius: 'var(--radius-l)',
-          background: 'var(--accent)',
-          border: 'none',
-          color: '#111113',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          zIndex: 80,
-          transition: 'transform 0.12s ease'
-        }}
-      >
-        <Plus size={22} />
-      </button>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

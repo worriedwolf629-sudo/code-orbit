@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import {
   Eye,
-  EyeOff,
   CheckCircle2,
   XCircle,
   Star,
@@ -9,14 +8,13 @@ import {
   HardDrive,
   AlertTriangle,
   RotateCcw,
-  Sparkles,
   BookOpen,
   Filter,
   FileText,
   Printer
 } from 'lucide-react';
-import { highlightCode } from '../utils/syntaxHighlight';
 import { downloadSubjectMarkdown, openPrintRevisionSheet } from '../utils/exportService';
+import CodeBlock from './CodeBlock';
 
 export default function RevisionView({
   subject,
@@ -146,7 +144,7 @@ export default function RevisionView({
                 justifyContent: 'center'
               }}
             >
-              <Sparkles size={16} />
+              <BookOpen size={16} />
             </div>
             <div>
               <h3 style={{ margin: 0, fontSize: '14px', fontWeight: 700, color: 'var(--text-primary)' }}>
@@ -364,7 +362,6 @@ export default function RevisionView({
       <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
         {sorted.map((item) => {
           const isRevealed = Boolean(revealedIds[item.id]);
-          const codeHtml = highlightCode(item.code || '', item.language || 'java');
           const isMissed = item.recall_score === 'missed';
           const isKnew = item.recall_score === 'knew';
 
@@ -536,61 +533,15 @@ export default function RevisionView({
                 </button>
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                  {/* Revealed Code Block */}
-                  <div
-                    style={{
-                      background: 'var(--code-bg)',
-                      borderRadius: 'var(--radius-m)',
-                      border: '1px solid var(--border)',
-                      position: 'relative',
-                      overflow: 'hidden'
-                    }}
-                  >
-                    <div
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        padding: '6px 10px',
-                        background: 'rgba(0,0,0,0.25)',
-                        borderBottom: '1px solid var(--border)',
-                        fontSize: '11px',
-                        color: 'var(--text-dim)'
-                      }}
-                    >
-                      <span style={{ textTransform: 'uppercase', fontFamily: 'var(--font-mono)' }}>
-                        {item.language || 'code'}
-                      </span>
-                      <button
-                        onClick={() => toggleReveal(item.id)}
-                        style={{
-                          background: 'transparent',
-                          border: 'none',
-                          color: 'var(--text-dim)',
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '4px',
-                          fontSize: '11px'
-                        }}
-                      >
-                        <EyeOff size={12} /> Hide
-                      </button>
-                    </div>
-
-                    <pre
-                      style={{
-                        margin: 0,
-                        padding: '12px',
-                        fontSize: '12px',
-                        lineHeight: 1.5,
-                        fontFamily: 'var(--font-mono)',
-                        color: '#d4d4d8',
-                        overflowX: 'auto',
-                        whiteSpace: 'pre'
-                      }}
-                      dangerouslySetInnerHTML={{ __html: codeHtml }}
-                    />
-                  </div>
+                  {/* Revealed Shiki CodeBlock */}
+                  <CodeBlock
+                    code={item.code || ''}
+                    language={item.language || 'java'}
+                    title={item.title}
+                    onShowToast={onShowToast}
+                    isHidden={false}
+                    onToggleHidden={() => toggleReveal(item.id)}
+                  />
 
                   {/* Common Mistake Warning */}
                   {item.common_mistake && (

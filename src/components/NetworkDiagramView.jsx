@@ -2,9 +2,9 @@ import React, { useRef, useEffect, useState, useCallback } from 'react';
 import {
   ZoomIn,
   ZoomOut,
-  RefreshCw,
-  Plus,
-  Search
+  Maximize2,
+  Search,
+  X
 } from 'lucide-react';
 
 export default function NetworkDiagramView({
@@ -12,144 +12,224 @@ export default function NetworkDiagramView({
   snippets,
   allSubjects = [],
   allSnippets = [],
-  onSelectSnippet,
-  onAddNewSnippet
+  subjectSelectSeq = 0,
+  onSelectSubject,
+  onSelectSnippet
 }) {
   const canvasRef = useRef(null);
   const containerRef = useRef(null);
+  const rafRef = useRef(null);
+  const renderRef = useRef(null);
 
-  // Graph Scope: 'vault' (all subjects + snippets) or 'local' (current subject only)
-  const [scope, setScope] = useState('vault');
-  const [hoveredNode, setHoveredNode] = useState(null);
+  // 'local' = ONLY active subject graph (DSA / Java / OOPs isolated)
+  // 'vault' = World graph showing all subjects; selecting a subject highlights its cluster
+  const [scope, setScope] = useState('local');
+  const [worldHighlightId, setWorldHighlightId] = useState(null);
+  const [hoveredNodeId, setHoveredNodeId] = useState(null);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [stats, setStats] = useState({ nodes: 0, links: 0 });
 
-  // Physics simulation state stored in ref for optimal 60fps performance without React re-renders
-  const stateRef = useRef({
+  // Sync visual refs so the 60fps canvas loop always reads fresh state without restarting
+  const uiRef = useRef({
+    scope: 'local',
+    worldHighlightId: null,
+    hoveredNodeId: null,
+    searchQuery: ''
+  });
+
+  const simRef = useRef({
     nodes: [],
     links: [],
     transform: { x: 0, y: 0, k: 1 },
     dragNode: null,
-    isDragging: false,
-    dragStart: { x: 0, y: 0 },
-    lastTouchDistance: null,
-    touchStartTime: 0,
+    isPanning: false,
+    panStart: { x: 0, y: 0 },
+    dragOrigin: { x: 0, y: 0 },
+    lastPinchDist: null,
+    lastPinchMid: null,
+    pointerDownTime: 0,
     hasMoved: false,
-    width: 800,
-    height: 600,
-    alpha: 1 // Simulation cooling parameter (1 = high energy, drops to 0 when settled)
+    width: 360,
+    height: 440,
+    alpha: 0
   });
 
-  // Re-build graph topology when scope, subjects, or snippets change
+  const scheduleFrame = useCallback(() => {
+    if (rafRef.current != null) return;
+    rafRef.current = requestAnimationFrame(() => {
+      rafRef.current = null;
+      if (renderRef.current) renderRef.current();
+    });
+  }, []);
+
+  // Keep uiRef synced
   useEffect(() => {
-    const s = stateRef.current;
-    const w = s.width || 800;
-    const h = s.height || 600;
+    uiRef.current = { scope, worldHighlightId, hoveredNodeId, searchQuery };
+    scheduleFrame();
+  }, [scope, worldHighlightId, hoveredNodeId, searchQuery, scheduleFrame]);
 
-    let targetSubjects = [];
-    let targetSnippets = [];
-
-    if (scope === 'vault') {
-      targetSubjects = allSubjects.length ? allSubjects : [subject];
-      targetSnippets = allSnippets.length ? allSnippets : snippets;
-    } else {
-      targetSubjects = [subject];
-      targetSnippets = snippets;
+  // When user taps a subject tab (DSA / Java / OOPs) while in World graph:
+  // keep the rest of the world graph visible and highlight that subject's cluster!
+  const prevSelectSeqRef = useRef(subjectSelectSeq);
+  useEffect(() => {
+    if (prevSelectSeqRef.current !== subjectSelectSeq) {
+      prevSelectSeqRef.current = subjectSelectSeq;
+      if (scope === 'vault' && subject?.id) {
+        setWorldHighlightId(subject.id);
+      }
     }
+  }, [subjectSelectSeq, subject?.id, scope]);
+
+  // Fit graph bounding box cleanly into the canvas viewport
+  const fitToView = useCallback((padding = 54) => {
+    const s = simRef.current;
+    if (!s.nodes.length || s.width <= 0 || s.height <= 0) return;
+
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+
+    for (const n of s.nodes) {
+      const margin = n.isHub ? 28 : 26;
+      minX = Math.min(minX, n.x - margin);
+      maxX = Math.max(maxX, n.x + margin);
+      minY = Math.min(minY, n.y - 20);
+      maxY = Math.max(maxY, n.y + 34); // room for label beneath node
+    }
+
+    const gw = Math.max(maxX - minX, 80);
+    const gh = Math.max(maxY - minY, 80);
+    const availW = Math.max(s.width - padding * 2, 120);
+    const availH = Math.max(s.height - padding * 2 - 20, 120);
+
+    const k = Math.max(0.45, Math.min(availW / gw, availH / gh, 1.45));
+    const cx = (minX + maxX) / 2;
+    const cy = (minY + maxY) / 2;
+
+    s.transform = {
+      x: s.width / 2 - cx * k,
+      y: s.height / 2 + 8 - cy * k,
+      k
+    };
+    scheduleFrame();
+  }, [scheduleFrame]);
+
+  // Deterministic Obsidian-style initial layout
+  useEffect(() => {
+    const s = simRef.current;
+    const isVault = scope === 'vault';
+    const targetSubjects = isVault
+      ? (allSubjects.length ? allSubjects : [subject].filter(Boolean))
+      : [subject].filter(Boolean);
+    const targetSnippets = isVault
+      ? (allSnippets.length ? allSnippets : snippets)
+      : snippets.filter((sn) => sn.subjectId === subject?.id);
 
     const newNodes = [];
     const newLinks = [];
-    const existingNodeMap = new Map(s.nodes.map((n) => [n.id, n]));
-
-    // 1. Create Subject Hub Nodes
-    const subjectNodeMap = new Map();
+    const hubMap = new Map();
     const subCount = targetSubjects.length;
 
-    targetSubjects.forEach((sub, i) => {
-      const existing = existingNodeMap.get(`sub-${sub.id}`);
-      const angle = (i / (subCount || 1)) * 2 * Math.PI;
-      const dist = subCount > 1 ? Math.min(w, h) * 0.26 : 0;
+    // Group snippets by subject (sorted by serial number)
+    const grouped = new Map();
+    targetSubjects.forEach((sub) => grouped.set(sub.id, []));
+    targetSnippets.forEach((snip) => {
+      if (!grouped.has(snip.subjectId)) grouped.set(snip.subjectId, []);
+      grouped.get(snip.subjectId).push(snip);
+    });
+    grouped.forEach((list) => list.sort((a, b) => (a.serialNumber || 0) - (b.serialNumber || 0)));
 
-      const subNode = {
+    // 1. Place subject hubs deterministically around world origin (0, 0)
+    targetSubjects.forEach((sub, i) => {
+      const baseAngle = -Math.PI / 2 + (i / (subCount || 1)) * Math.PI * 2;
+      const hubDist = isVault && subCount > 1 ? 155 : 0;
+
+      const hubNode = {
         id: `sub-${sub.id}`,
         isHub: true,
         subjectId: sub.id,
         label: sub.name,
         color: sub.color || '#2dd4bf',
-        radius: subCount > 1 ? 22 : 28,
-        x: existing ? existing.x : w / 2 + Math.cos(angle) * dist,
-        y: existing ? existing.y : h / 2 + Math.sin(angle) * dist,
+        radius: isVault ? 13 : 16,
+        x: Math.cos(baseAngle) * hubDist,
+        y: Math.sin(baseAngle) * hubDist,
         vx: 0,
         vy: 0
       };
 
-      subjectNodeMap.set(sub.id, subNode);
-      newNodes.push(subNode);
+      hubMap.set(sub.id, { node: hubNode, angle: baseAngle });
+      newNodes.push(hubNode);
     });
 
-    // Cross-link subject hubs if vault view
-    if (subCount > 1) {
+    // Subtle hub-to-hub links in World mode
+    if (isVault && subCount > 1) {
       for (let i = 0; i < subCount; i++) {
         for (let j = i + 1; j < subCount; j++) {
           newLinks.push({
             source: `sub-${targetSubjects[i].id}`,
             target: `sub-${targetSubjects[j].id}`,
+            subjectId: null,
             isHubLink: true
           });
         }
       }
     }
 
-    // 2. Create Snippet Nodes and connect them
-    const snippetsBySubject = new Map();
+    // 2. Place snippet nodes cleanly around their hub (fanning outward in World mode)
+    grouped.forEach((list, subId) => {
+      const hubInfo = hubMap.get(subId);
+      if (!hubInfo) return;
+      const { node: hub, angle: hubAngle } = hubInfo;
+      const count = list.length;
 
-    targetSnippets.forEach((snip) => {
-      const parentHub = subjectNodeMap.get(snip.subjectId) || (subCount > 0 ? newNodes[0] : null);
-      const existing = existingNodeMap.get(snip.id);
+      list.forEach((snip, idx) => {
+        let a;
+        let dist;
+        if (!isVault || subCount <= 1) {
+          // Focused single-subject graph: clean even radial ring around hub
+          a = -Math.PI / 2 + (idx / Math.max(count, 1)) * Math.PI * 2;
+          dist = count <= 3 ? 115 : count <= 6 ? 130 : 155;
+        } else {
+          // World graph: fan snippets outward in an arc away from center so clusters never collide
+          const spread = Math.min(Math.PI * 1.15, Math.max(0.8, count * 0.45));
+          const offset = count === 1 ? 0 : (idx / (count - 1) - 0.5) * spread;
+          a = hubAngle + offset;
+          dist = 82 + (idx % 2) * 24;
+        }
 
-      // Initial placement around its hub
-      const angle = Math.random() * 2 * Math.PI;
-      const dist = 70 + Math.random() * 110;
-
-      const snipNode = {
-        id: snip.id,
-        isHub: false,
-        subjectId: snip.subjectId,
-        snippetData: snip,
-        label: snip.title,
-        serialNumber: snip.serialNumber || 1,
-        color: parentHub ? parentHub.color : '#2dd4bf',
-        radius: 12,
-        x: existing ? existing.x : (parentHub ? parentHub.x : w / 2) + Math.cos(angle) * dist,
-        y: existing ? existing.y : (parentHub ? parentHub.y : h / 2) + Math.sin(angle) * dist,
-        vx: 0,
-        vy: 0
-      };
-
-      newNodes.push(snipNode);
-
-      // Link to parent subject hub
-      if (parentHub) {
-        newLinks.push({
-          source: parentHub.id,
-          target: snip.id,
-          isHubLink: false
+        newNodes.push({
+          id: snip.id,
+          isHub: false,
+          subjectId: snip.subjectId,
+          snippetData: snip,
+          label: snip.title,
+          serialNumber: snip.serialNumber || idx + 1,
+          color: hub.color,
+          radius: isVault ? 6.5 : 8.5,
+          x: hub.x + Math.cos(a) * dist,
+          y: hub.y + Math.sin(a) * dist,
+          vx: 0,
+          vy: 0
         });
-      }
 
-      if (!snippetsBySubject.has(snip.subjectId)) {
-        snippetsBySubject.set(snip.subjectId, []);
-      }
-      snippetsBySubject.get(snip.subjectId).push(snipNode);
-    });
+        newLinks.push({
+          source: hub.id,
+          target: snip.id,
+          subjectId: subId,
+          isHubLink: false,
+          isSequential: false
+        });
+      });
 
-    // 3. Connect sequential snippets (#1 -> #2 -> #3) to form study chains
-    snippetsBySubject.forEach((list) => {
-      list.sort((a, b) => a.serialNumber - b.serialNumber);
+      // Sequential study chain links (#1 -> #2 -> #3)
       for (let i = 0; i < list.length - 1; i++) {
         newLinks.push({
           source: list[i].id,
           target: list[i + 1].id,
+          subjectId: subId,
+          isHubLink: false,
           isSequential: true
         });
       }
@@ -157,509 +237,592 @@ export default function NetworkDiagramView({
 
     s.nodes = newNodes;
     s.links = newLinks;
-    s.alpha = 1; // Restart physics simulation
-    setStats({ nodes: newNodes.length, links: newLinks.length });
-  }, [scope, subject, snippets, allSubjects, allSnippets]);
 
-  // Canvas Resize Observer
+    // Run 40 quick settling steps synchronously so the graph opens crisp & balanced immediately
+    const nodeMap = new Map(newNodes.map((n) => [n.id, n]));
+    for (let step = 0; step < 40; step++) {
+      const aStep = 0.6 * (1 - step / 45);
+      for (let i = 0; i < newNodes.length; i++) {
+        const a = newNodes[i];
+        for (let j = i + 1; j < newNodes.length; j++) {
+          const b = newNodes[j];
+          const dx = b.x - a.x;
+          const dy = b.y - a.y;
+          const distSq = dx * dx + dy * dy + 16;
+          const dist = Math.sqrt(distSq);
+          const sameSub = a.subjectId === b.subjectId;
+          const rep = (a.isHub && b.isHub) ? 5500 : sameSub ? 1900 : 3200;
+          const f = (rep / distSq) * aStep;
+          const fx = (dx / dist) * f;
+          const fy = (dy / dist) * f;
+          a.vx -= fx; a.vy -= fy;
+          b.vx += fx; b.vy += fy;
+        }
+      }
+      for (const l of newLinks) {
+        const a = nodeMap.get(l.source);
+        const b = nodeMap.get(l.target);
+        if (!a || !b) continue;
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const dist = Math.hypot(dx, dy) || 1;
+        const targetDist = l.isHubLink ? (isVault ? 240 : 120) : l.isSequential ? 86 : (isVault ? 92 : 126);
+        const kSpring = l.isHubLink ? 0.03 : l.isSequential ? 0.035 : 0.06;
+        const f = (dist - targetDist) * kSpring * aStep;
+        const fx = (dx / dist) * f;
+        const fy = (dy / dist) * f;
+        a.vx += fx; a.vy += fy;
+        b.vx -= fx; b.vy -= fy;
+      }
+      for (const n of newNodes) {
+        if (!isVault && n.isHub) {
+          n.vx += -n.x * 0.15;
+          n.vy += -n.y * 0.15;
+        } else {
+          n.vx += -n.x * 0.008;
+          n.vy += -n.y * 0.008;
+        }
+        n.vx *= 0.8;
+        n.vy *= 0.8;
+        n.x += n.vx;
+        n.y += n.vy;
+      }
+    }
+
+    s.alpha = 0; // Opened settled and clean; dragging wakes physics gently
+    setStats({ nodes: newNodes.length, links: newLinks.length });
+    fitToView(isVault ? 48 : 56);
+  }, [scope, subject, snippets, allSubjects, allSnippets, fitToView]);
+
+  // Measure container & keep DPR crisp
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
 
     const updateSize = () => {
-      const rect = container.getBoundingClientRect();
-      const s = stateRef.current;
-      s.width = rect.width;
-      s.height = rect.height;
+      const cw = container.clientWidth;
+      const ch = container.clientHeight;
+      if (cw <= 0 || ch <= 0) return;
+      const s = simRef.current;
+      if (s.width === cw && s.height === ch && canvasRef.current?.width > 0) return;
+      s.width = cw;
+      s.height = ch;
 
       const canvas = canvasRef.current;
       if (canvas) {
         const dpr = window.devicePixelRatio || 1;
-        canvas.width = rect.width * dpr;
-        canvas.height = rect.height * dpr;
-        canvas.style.width = `${rect.width}px`;
-        canvas.style.height = `${rect.height}px`;
+        canvas.width = Math.round(cw * dpr);
+        canvas.height = Math.round(ch * dpr);
       }
-      s.alpha = Math.max(s.alpha, 0.4);
+
+      if (s.nodes.length > 0) {
+        fitToView(uiRef.current.scope === 'vault' ? 44 : 52);
+      } else {
+        scheduleFrame();
+      }
     };
 
     updateSize();
     const ro = new ResizeObserver(updateSize);
     ro.observe(container);
-
     return () => ro.disconnect();
+  }, [fitToView, scheduleFrame]);
+
+  // Cleanup RAF on unmount
+  useEffect(() => {
+    return () => {
+      if (rafRef.current != null) cancelAnimationFrame(rafRef.current);
+    };
   }, []);
 
-  // Force-Directed Physics & Canvas Render Loop (Obsidian Engine)
+  // Main Obsidian Canvas Renderer
   useEffect(() => {
-    let animationFrameId;
-
-    const render = () => {
-      const s = stateRef.current;
+    renderRef.current = () => {
+      const s = simRef.current;
+      const ui = uiRef.current;
       const canvas = canvasRef.current;
       if (!canvas) return;
-
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
 
       const dpr = window.devicePixelRatio || 1;
-      const w = s.width || 800;
-      const h = s.height || 600;
+      const w = s.width;
+      const h = s.height;
+      const nodeMap = new Map(s.nodes.map((n) => [n.id, n]));
 
-      // 1. Force-Directed Physics Step
-      if (s.alpha > 0.005 || s.dragNode) {
-        const nodeMap = new Map(s.nodes.map((n) => [n.id, n]));
-        const count = s.nodes.length;
-        const alpha = Math.min(s.alpha, 0.8);
-
-        // A. Repulsion between all node pairs (Coulomb force)
-        for (let i = 0; i < count; i++) {
+      // Gentle live physics when dragging a node
+      if (s.alpha > 0.006 || s.dragNode) {
+        const aStep = Math.min(Math.max(s.alpha, 0.08), 0.5);
+        for (let i = 0; i < s.nodes.length; i++) {
           const a = s.nodes[i];
-          for (let j = i + 1; j < count; j++) {
+          for (let j = i + 1; j < s.nodes.length; j++) {
             const b = s.nodes[j];
-            let dx = b.x - a.x;
-            let dy = b.y - a.y;
-            let distSq = dx * dx + dy * dy;
-            if (distSq === 0) {
-              dx = (Math.random() - 0.5) * 2;
-              dy = (Math.random() - 0.5) * 2;
-              distSq = dx * dx + dy * dy;
-            }
-
+            const dx = b.x - a.x;
+            const dy = b.y - a.y;
+            const distSq = dx * dx + dy * dy + 25;
             const dist = Math.sqrt(distSq);
-            // Repulsion strength
-            const force = (a.isHub || b.isHub ? 1200 : 600) / (distSq + 100);
-            const fx = (dx / dist) * force * alpha;
-            const fy = (dy / dist) * force * alpha;
-
-            if (a !== s.dragNode) {
-              a.vx -= fx;
-              a.vy -= fy;
-            }
-            if (b !== s.dragNode) {
-              b.vx += fx;
-              b.vy += fy;
-            }
+            const f = ((a.isHub && b.isHub ? 4800 : 1900) / distSq) * aStep;
+            const fx = (dx / dist) * f;
+            const fy = (dy / dist) * f;
+            if (a !== s.dragNode) { a.vx -= fx; a.vy -= fy; }
+            if (b !== s.dragNode) { b.vx += fx; b.vy += fy; }
           }
         }
-
-        // B. Spring attraction along links (Hooke force)
-        s.links.forEach((link) => {
-          const a = nodeMap.get(link.source);
-          const b = nodeMap.get(link.target);
-          if (!a || !b) return;
-
+        for (const l of s.links) {
+          const a = nodeMap.get(l.source);
+          const b = nodeMap.get(l.target);
+          if (!a || !b) continue;
           const dx = b.x - a.x;
           const dy = b.y - a.y;
           const dist = Math.hypot(dx, dy) || 1;
-          const targetDist = link.isHubLink ? 140 : link.isSequential ? 60 : 85;
-          const delta = dist - targetDist;
-          const strength = link.isSequential ? 0.045 : 0.035;
-
-          const fx = (dx / dist) * delta * strength * alpha;
-          const fy = (dy / dist) * delta * strength * alpha;
-
-          if (a !== s.dragNode) {
-            a.vx += fx;
-            a.vy += fy;
-          }
-          if (b !== s.dragNode) {
-            b.vx -= fx;
-            b.vy -= fy;
-          }
-        });
-
-        // C. Centering gravity force towards canvas center
-        const cx = w / 2;
-        const cy = h / 2;
-        const gravity = 0.012 * alpha;
-
-        s.nodes.forEach((node) => {
-          if (node === s.dragNode) return;
-          node.vx += (cx - node.x) * gravity;
-          node.vy += (cy - node.y) * gravity;
-
-          // Velocity damping & position integration
-          node.vx *= 0.88;
-          node.vy *= 0.88;
-          node.x += node.vx;
-          node.y += node.vy;
-        });
-
-        // Decay simulation energy gradually
-        s.alpha *= 0.985;
+          const targetDist = l.isHubLink ? 240 : l.isSequential ? 86 : (ui.scope === 'vault' ? 92 : 126);
+          const f = (dist - targetDist) * (l.isSequential ? 0.03 : 0.055) * aStep;
+          const fx = (dx / dist) * f;
+          const fy = (dy / dist) * f;
+          if (a !== s.dragNode) { a.vx += fx; a.vy += fy; }
+          if (b !== s.dragNode) { b.vx -= fx; b.vy -= fy; }
+        }
+        for (const n of s.nodes) {
+          if (n === s.dragNode) continue;
+          n.vx *= 0.82;
+          n.vy *= 0.82;
+          n.x += n.vx;
+          n.y += n.vy;
+        }
+        if (!s.dragNode) s.alpha *= 0.93;
       }
 
-      // 2. Canvas Drawing Step
+      const bgColor = '#0b0b0e';
       ctx.save();
-      ctx.scale(dpr, dpr);
-      ctx.clearRect(0, 0, w, h);
-
-      // Matte dark background
-      ctx.fillStyle = '#111113';
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.fillStyle = bgColor;
       ctx.fillRect(0, 0, w, h);
 
-      // Subtle dot grid background for spatial orientation
-      ctx.fillStyle = '#1d1d22';
-      const gridSize = 32 * s.transform.k;
-      const offsetX = (s.transform.x % gridSize + gridSize) % gridSize;
-      const offsetY = (s.transform.y % gridSize + gridSize) % gridSize;
-
-      for (let gx = offsetX; gx < w; gx += gridSize) {
-        for (let gy = offsetY; gy < h; gy += gridSize) {
-          ctx.beginPath();
-          ctx.arc(gx, gy, 1, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-
-      // Apply Pan & Zoom Transform
       ctx.translate(s.transform.x, s.transform.y);
       ctx.scale(s.transform.k, s.transform.k);
 
-      const activeHover = hoveredNode;
-      const nodeMap = new Map(s.nodes.map((n) => [n.id, n]));
+      const invScale = 1 / Math.max(s.transform.k, 0.45);
+      const isVault = ui.scope === 'vault';
+      const activeSubHighlight = isVault ? ui.worldHighlightId : null;
+      const hoverId = ui.hoveredNodeId;
+      const filterLower = (ui.searchQuery || '').trim().toLowerCase();
+      const hasSearch = filterLower.length > 0;
 
-      // Determine 1-hop connected nodes to the hovered node (Obsidian graph neighborhood)
-      const connectedNodeIds = new Set();
-      if (activeHover) {
-        connectedNodeIds.add(activeHover.id);
-        s.links.forEach((l) => {
-          if (l.source === activeHover.id) connectedNodeIds.add(l.target);
-          if (l.target === activeHover.id) connectedNodeIds.add(l.source);
-        });
+      // 1-hop hover neighborhood
+      const hoverNeighbors = new Set();
+      if (hoverId) {
+        hoverNeighbors.add(hoverId);
+        for (const l of s.links) {
+          if (l.source === hoverId) hoverNeighbors.add(l.target);
+          if (l.target === hoverId) hoverNeighbors.add(l.source);
+        }
       }
 
-      const filterLower = (searchQuery || '').trim().toLowerCase();
-      const hasFilter = filterLower.length > 0;
-
-      // Draw Links
-      s.links.forEach((link) => {
+      // Draw edges (crisp Obsidian hairlines)
+      for (const link of s.links) {
         const a = nodeMap.get(link.source);
         const b = nodeMap.get(link.target);
-        if (!a || !b) return;
+        if (!a || !b) continue;
 
-        const isLinkConnectedToHover =
-          activeHover && (a.id === activeHover.id || b.id === activeHover.id);
+        const inHighlightedCluster =
+          activeSubHighlight != null && link.subjectId === activeSubHighlight;
+        const connectedToHover =
+          hoverId != null && (a.id === hoverId || b.id === hoverId);
 
-        let strokeColor = '#242429';
-        let strokeWidth = 1;
+        let stroke = 'rgba(255, 255, 255, 0.13)';
+        let width = 1.0 * invScale;
 
-        if (activeHover) {
-          if (isLinkConnectedToHover) {
-            strokeColor = '#52525b';
-            strokeWidth = 1.8;
-          } else {
-            strokeColor = '#18181c';
-          }
+        if (link.isHubLink) {
+          stroke = activeSubHighlight
+            ? 'rgba(255, 255, 255, 0.04)'
+            : 'rgba(255, 255, 255, 0.08)';
+          width = 0.9 * invScale;
         } else if (link.isSequential) {
-          strokeColor = '#2d2d34';
-          strokeWidth = 1.2;
+          stroke = 'rgba(255, 255, 255, 0.17)';
         }
 
-        ctx.strokeStyle = strokeColor;
-        ctx.lineWidth = strokeWidth;
+        if (activeSubHighlight) {
+          if (inHighlightedCluster) {
+            stroke = a.isHub ? a.color : b.isHub ? b.color : (a.color || '#2dd4bf');
+            width = link.isSequential ? 1.35 * invScale : 1.65 * invScale;
+            ctx.globalAlpha = link.isSequential ? 0.72 : 0.85;
+          } else {
+            ctx.globalAlpha = 0.14;
+            stroke = 'rgba(255, 255, 255, 0.25)';
+          }
+        } else if (hoverId) {
+          if (connectedToHover) {
+            stroke = a.color || '#2dd4bf';
+            width = 1.6 * invScale;
+            ctx.globalAlpha = 0.9;
+          } else {
+            ctx.globalAlpha = 0.16;
+          }
+        } else if (hasSearch) {
+          ctx.globalAlpha = 0.15;
+        } else {
+          ctx.globalAlpha = 1;
+        }
+
+        ctx.strokeStyle = stroke;
+        ctx.lineWidth = width;
         ctx.beginPath();
         ctx.moveTo(a.x, a.y);
         ctx.lineTo(b.x, b.y);
         ctx.stroke();
-      });
+      }
+      ctx.globalAlpha = 1;
 
-      // Draw Nodes
-      s.nodes.forEach((node) => {
-        const isHovered = activeHover && activeHover.id === node.id;
-        const isNeighbor = activeHover && connectedNodeIds.has(node.id);
-        const labelStr = String(node?.label || '');
-        const matchesFilter = hasFilter && labelStr.toLowerCase().includes(filterLower);
+      // Helper for Obsidian bare label with subtle background halo (zero colliding boxes)
+      const drawLabel = (text, x, y, font, fill, alpha = 1) => {
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.font = font;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'top';
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = 3.5 * invScale;
+        ctx.strokeStyle = bgColor;
+        ctx.strokeText(text, x, y);
+        ctx.fillStyle = fill;
+        ctx.fillText(text, x, y);
+        ctx.restore();
+      };
 
-        // Alpha calculation
+      // Draw nodes (snippets first, hubs on top)
+      const orderedNodes = [...s.nodes].sort((a, b) => (a.isHub ? 1 : 0) - (b.isHub ? 1 : 0));
+
+      for (const node of orderedNodes) {
+        const isHovered = hoverId === node.id;
+        const inHoverHood = hoverId != null && hoverNeighbors.has(node.id);
+        const inCluster = activeSubHighlight != null && node.subjectId === activeSubHighlight;
+        const labelStr = String(node.label || '');
+        const matchesSearch = hasSearch && labelStr.toLowerCase().includes(filterLower);
+
         let alpha = 1;
-        if (activeHover && !isNeighbor) {
+        if (activeSubHighlight && !inCluster) {
+          alpha = 0.18;
+        } else if (hoverId && !inHoverHood) {
           alpha = 0.22;
-        }
-        if (hasFilter && !matchesFilter && !node.isHub) {
+        } else if (hasSearch && !matchesSearch && !(node.isHub && !activeSubHighlight)) {
           alpha = 0.15;
         }
+
+        const r = node.radius + (isHovered ? 2.5 : inCluster && !node.isHub ? 1.2 : 0);
 
         ctx.save();
         ctx.globalAlpha = alpha;
 
         if (node.isHub) {
-          // Subject Hub Node: clean disc with crisp border & centered label
-          const r = node.radius + (isHovered ? 2 : 0);
-
-          ctx.fillStyle = '#18181b';
-          ctx.beginPath();
-          ctx.arc(node.x, node.y, r, 0, Math.PI * 2);
-          ctx.fill();
-
-          ctx.strokeStyle = isHovered ? '#ffffff' : (node.color || 'var(--accent)');
-          ctx.lineWidth = isHovered ? 2.5 : 2;
-          ctx.stroke();
-
-          // Hub label
-          ctx.fillStyle = '#f4f4f5';
-          ctx.font = '600 12px "Outfit", sans-serif';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(labelStr, node.x, node.y);
-        } else {
-          // Snippet Node: clean solid circular dot
-          const r = isHovered ? node.radius + 3 : node.radius;
-
-          ctx.fillStyle = node.color || '#2dd4bf';
-          ctx.beginPath();
-          ctx.arc(node.x, node.y, r, 0, Math.PI * 2);
-          ctx.fill();
-
-          ctx.strokeStyle = isHovered ? '#ffffff' : '#27272a';
-          ctx.lineWidth = isHovered ? 2 : 1.5;
-          ctx.stroke();
-
-          // Serial number inside dot
-          ctx.fillStyle = '#09090b';
-          ctx.font = '700 9px "JetBrains Mono", monospace';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(`${node.serialNumber || 1}`, node.x, node.y);
-
-          // Obsidian Label (shown if hovered, neighbor, or zoomed in)
-          const shouldShowLabel = isHovered || isNeighbor || matchesFilter || s.transform.k > 1.1;
-
-          if (shouldShowLabel) {
-            const title = labelStr.length > 24 ? labelStr.slice(0, 22) + '…' : labelStr;
-            ctx.font = '500 11px "Outfit", sans-serif';
-            const textW = ctx.measureText(title).width;
-            const labelY = node.y + r + 11;
-
-            // Matte label badge
-            const padX = 6;
-            const padY = 3;
-            ctx.fillStyle = isHovered ? '#27272a' : '#18181b';
-            ctx.strokeStyle = isHovered ? (node.color || 'var(--accent)') : '#2e2e34';
-            ctx.lineWidth = 1;
-
+          // Subtle outer ring on active/highlighted hub
+          if (inCluster || isHovered || !isVault) {
             ctx.beginPath();
-            ctx.roundRect(
-              node.x - textW / 2 - padX,
-              labelY - 7 - padY,
-              textW + padX * 2,
-              14 + padY * 2,
-              4
-            );
-            ctx.fill();
+            ctx.arc(node.x, node.y, r + 4.5, 0, Math.PI * 2);
+            ctx.strokeStyle = node.color || '#2dd4bf';
+            ctx.lineWidth = (inCluster || isHovered ? 2 : 1.2) * invScale;
+            ctx.globalAlpha = alpha * (inCluster || isHovered ? 0.85 : 0.45);
             ctx.stroke();
+            ctx.globalAlpha = alpha;
+          }
 
-            ctx.fillStyle = isHovered ? '#ffffff' : '#d4d4d8';
-            ctx.fillText(title, node.x, labelY);
+          // Solid crisp hub circle
+          ctx.beginPath();
+          ctx.arc(node.x, node.y, r, 0, Math.PI * 2);
+          ctx.fillStyle = node.color || '#2dd4bf';
+          ctx.fill();
+          ctx.lineWidth = 1.5 * invScale;
+          ctx.strokeStyle = bgColor;
+          ctx.stroke();
+
+          // Hub label cleanly BELOW the node (Obsidian style, never clipped inside)
+          const hubFontSize = Math.max(12, Math.min(15, 13 * invScale));
+          drawLabel(
+            labelStr,
+            node.x,
+            node.y + r + 8,
+            `700 ${hubFontSize}px "Outfit", sans-serif`,
+            inCluster || isHovered || !activeSubHighlight ? '#f4f4f6' : '#a1a1aa',
+            alpha
+          );
+        } else {
+          // Snippet node: sleek Obsidian dot
+          if (inCluster || isHovered || matchesSearch) {
+            ctx.beginPath();
+            ctx.arc(node.x, node.y, r + 3.2, 0, Math.PI * 2);
+            ctx.strokeStyle = isHovered ? '#ffffff' : node.color;
+            ctx.lineWidth = 1.2 * invScale;
+            ctx.globalAlpha = alpha * 0.55;
+            ctx.stroke();
+            ctx.globalAlpha = alpha;
+          }
+
+          ctx.beginPath();
+          ctx.arc(node.x, node.y, r, 0, Math.PI * 2);
+          ctx.fillStyle = isHovered ? '#ffffff' : (node.color || '#2dd4bf');
+          ctx.fill();
+          ctx.lineWidth = 1.2 * invScale;
+          ctx.strokeStyle = bgColor;
+          ctx.stroke();
+
+          const showSnippetLabel =
+            !isVault ||
+            inCluster ||
+            isHovered ||
+            inHoverHood ||
+            matchesSearch ||
+            s.transform.k > 1.35;
+
+          if (showSnippetLabel) {
+            const maxChars = isVault ? 18 : 20;
+            const shortTitle =
+              labelStr.length > maxChars ? `${labelStr.slice(0, maxChars - 1)}…` : labelStr;
+            const labelFontSize = Math.max(10.5, Math.min(12.5, 11.5 * invScale));
+            drawLabel(
+              shortTitle,
+              node.x,
+              node.y + r + 6,
+              `${inCluster || isHovered ? 600 : 500} ${labelFontSize}px "Outfit", sans-serif`,
+              isHovered || inCluster ? '#f4f4f6' : '#c8c8d2',
+              alpha
+            );
           }
         }
 
         ctx.restore();
-      });
+      }
 
       ctx.restore();
-      // Only keep scheduling if physics is active or user is interacting
-      if (s.alpha > 0.005 || s.dragNode || s.isDragging) {
-        animationFrameId = requestAnimationFrame(render);
+
+      if (s.alpha > 0.006 || s.dragNode) {
+        scheduleFrame();
       }
     };
 
-    animationFrameId = requestAnimationFrame(render);
-    return () => cancelAnimationFrame(animationFrameId);
-  }, [hoveredNode, searchQuery]);
+    scheduleFrame();
+  }, [scheduleFrame]);
 
-  // Coordinate Converters
-  const getCanvasCoords = useCallback((clientX, clientY) => {
-    const canvas = canvasRef.current;
-    if (!canvas) return { x: 0, y: 0 };
-    const rect = canvas.getBoundingClientRect();
-    const s = stateRef.current;
-    const screenX = clientX - rect.left;
-    const screenY = clientY - rect.top;
-
-    const x = (screenX - s.transform.x) / s.transform.k;
-    const y = (screenY - s.transform.y) / s.transform.k;
-    return { x, y, screenX, screenY };
+  // Coordinate helpers
+  const toWorld = useCallback((clientX, clientY) => {
+    const rect = canvasRef.current?.getBoundingClientRect();
+    if (!rect) return { x: 0, y: 0, sx: 0, sy: 0 };
+    const s = simRef.current;
+    const sx = clientX - rect.left;
+    const sy = clientY - rect.top;
+    return {
+      sx,
+      sy,
+      x: (sx - s.transform.x) / s.transform.k,
+      y: (sy - s.transform.y) / s.transform.k
+    };
   }, []);
 
-  const findNodeAt = useCallback((x, y) => {
-    const s = stateRef.current;
+  const findNodeAt = useCallback((wx, wy) => {
+    const s = simRef.current;
+    const extraHit = 18 / Math.max(s.transform.k, 0.5);
     for (let i = s.nodes.length - 1; i >= 0; i--) {
-      const node = s.nodes[i];
-      const dx = node.x - x;
-      const dy = node.y - y;
-      const hitRadius = node.radius + 14; // Generous tap target for mobile touch
-      if (dx * dx + dy * dy <= hitRadius * hitRadius) {
-        return node;
-      }
+      const n = s.nodes[i];
+      const dx = n.x - wx;
+      const dy = n.y - wy;
+      const hr = n.radius + extraHit;
+      if (dx * dx + dy * dy <= hr * hr) return n;
     }
     return null;
   }, []);
 
-  // Pointer & Touch Handlers
+  // Pointer handlers (single finger / mouse)
   const handlePointerDown = (e) => {
-    const s = stateRef.current;
-    const { x, y, screenX, screenY } = getCanvasCoords(e.clientX, e.clientY);
+    if (e.pointerType === 'touch' && simRef.current.lastPinchDist != null) return;
+    const s = simRef.current;
+    const { x, y, sx, sy } = toWorld(e.clientX, e.clientY);
     s.hasMoved = false;
-    s.touchStartTime = Date.now();
+    s.pointerDownTime = Date.now();
+    s.dragOrigin = { x: sx, y: sy };
 
-    const clickedNode = findNodeAt(x, y);
-
-    if (clickedNode) {
-      s.dragNode = clickedNode;
-      s.isDragging = true;
-      s.dragStart = { x: screenX, y: screenY };
-      s.alpha = Math.max(s.alpha, 0.4);
+    const hit = findNodeAt(x, y);
+    if (hit) {
+      s.dragNode = hit;
+      s.isPanning = false;
+      setHoveredNodeId(hit.id);
     } else {
-      s.isDragging = true;
-      s.dragStart = { x: screenX - s.transform.x, y: screenY - s.transform.y };
+      s.dragNode = null;
+      s.isPanning = true;
+      s.panStart = { x: sx - s.transform.x, y: sy - s.transform.y };
     }
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    scheduleFrame();
   };
 
   const handlePointerMove = (e) => {
-    const s = stateRef.current;
-    const { x, y, screenX, screenY } = getCanvasCoords(e.clientX, e.clientY);
+    const s = simRef.current;
+    if (e.pointerType === 'touch' && s.lastPinchDist != null) return;
+    const { x, y, sx, sy } = toWorld(e.clientX, e.clientY);
 
-    const node = findNodeAt(x, y);
-    setHoveredNode(node);
+    if (!s.dragNode && !s.isPanning) {
+      if (e.pointerType === 'mouse') {
+        const hit = findNodeAt(x, y);
+        const nextId = hit ? hit.id : null;
+        if (nextId !== uiRef.current.hoveredNodeId) {
+          setHoveredNodeId(nextId);
+        }
+      }
+      return;
+    }
 
-    if (!s.isDragging) return;
-
-    const distMoved = Math.hypot(
-      screenX - (s.dragNode ? s.dragStart.x : s.dragStart.x + s.transform.x),
-      screenY - (s.dragNode ? s.dragStart.y : s.dragStart.y + s.transform.y)
-    );
-    if (distMoved > 4) {
+    if (Math.hypot(sx - s.dragOrigin.x, sy - s.dragOrigin.y) > 5) {
       s.hasMoved = true;
     }
 
-    if (s.dragNode) {
+    if (s.dragNode && s.hasMoved) {
       s.dragNode.x = x;
       s.dragNode.y = y;
       s.dragNode.vx = 0;
       s.dragNode.vy = 0;
-      s.alpha = Math.max(s.alpha, 0.3);
-    } else {
-      // Pan canvas
-      s.transform.x = screenX - s.dragStart.x;
-      s.transform.y = screenY - s.dragStart.y;
+      s.alpha = Math.max(s.alpha, 0.35);
+      scheduleFrame();
+    } else if (s.isPanning && s.hasMoved) {
+      s.transform.x = sx - s.panStart.x;
+      s.transform.y = sy - s.panStart.y;
+      scheduleFrame();
     }
   };
 
   const handlePointerUp = (e) => {
-    const s = stateRef.current;
-    const clickDuration = Date.now() - s.touchStartTime;
+    const s = simRef.current;
+    const dt = Date.now() - s.pointerDownTime;
 
-    // Check if it was a clean click/tap (not a drag)
-    if (!s.hasMoved && clickDuration < 350) {
-      const { x, y } = getCanvasCoords(e.clientX, e.clientY);
+    if (!s.hasMoved && dt < 400) {
+      const { x, y } = toWorld(e.clientX, e.clientY);
       const clicked = findNodeAt(x, y);
 
       if (clicked) {
-        if (!clicked.isHub && clicked.snippetData) {
-          // Open code snippet modal with full access!
+        if (clicked.isHub) {
+          if (uiRef.current.scope === 'vault') {
+            // In World graph: highlight clicked subject cluster while keeping the rest visible
+            setWorldHighlightId(clicked.subjectId);
+            if (onSelectSubject && clicked.subjectId !== subject?.id) {
+              onSelectSubject(clicked.subjectId);
+            }
+          }
+        } else if (clicked.snippetData) {
           onSelectSnippet(clicked.snippetData);
         }
+      } else if (uiRef.current.scope === 'vault' && uiRef.current.worldHighlightId != null) {
+        // Tap empty canvas in World mode to clear highlight
+        setWorldHighlightId(null);
       }
     }
 
     s.dragNode = null;
-    s.isDragging = false;
+    s.isPanning = false;
+    if (e.pointerType !== 'mouse') {
+      setHoveredNodeId(null);
+    }
+    scheduleFrame();
   };
 
-  // Zoom via Mouse Wheel
+  const handlePointerCancel = () => {
+    const s = simRef.current;
+    s.dragNode = null;
+    s.isPanning = false;
+    setHoveredNodeId(null);
+    scheduleFrame();
+  };
+
+  // Mouse wheel zoom centered on pointer
   const handleWheel = (e) => {
     e.preventDefault();
-    const s = stateRef.current;
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const rect = canvas.getBoundingClientRect();
-    const mouseX = e.clientX - rect.left;
-    const mouseY = e.clientY - rect.top;
-
-    const zoomFactor = e.deltaY < 0 ? 1.12 : 0.89;
-    const newK = Math.min(Math.max(s.transform.k * zoomFactor, 0.35), 3.5);
-
-    // Zoom centered around mouse pointer
-    s.transform.x = mouseX - (mouseX - s.transform.x) * (newK / s.transform.k);
-    s.transform.y = mouseY - (mouseY - s.transform.y) * (newK / s.transform.k);
-    s.transform.k = newK;
+    const s = simRef.current;
+    const rect = canvasRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+    const factor = e.deltaY < 0 ? 1.12 : 0.89;
+    const nextK = Math.min(Math.max(s.transform.k * factor, 0.35), 3.2);
+    s.transform.x = mx - (mx - s.transform.x) * (nextK / s.transform.k);
+    s.transform.y = my - (my - s.transform.y) * (nextK / s.transform.k);
+    s.transform.k = nextK;
+    scheduleFrame();
   };
 
-  // Touch Pinch-to-Zoom on Mobile
+  // Touch pinch-to-zoom centered cleanly on pinch midpoint
   const handleTouchStart = (e) => {
     if (e.touches.length === 2) {
-      const dist = Math.hypot(
-        e.touches[0].clientX - e.touches[1].clientX,
-        e.touches[0].clientY - e.touches[1].clientY
-      );
-      stateRef.current.lastTouchDistance = dist;
+      const s = simRef.current;
+      s.dragNode = null;
+      s.isPanning = false;
+      const rect = canvasRef.current?.getBoundingClientRect();
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      s.lastPinchDist = Math.hypot(dx, dy);
+      s.lastPinchMid = {
+        x: (e.touches[0].clientX + e.touches[1].clientX) / 2 - (rect?.left || 0),
+        y: (e.touches[0].clientY + e.touches[1].clientY) / 2 - (rect?.top || 0)
+      };
     }
   };
 
   const handleTouchMove = (e) => {
     if (e.touches.length === 2) {
       e.preventDefault();
-      const s = stateRef.current;
-      const dist = Math.hypot(
-        e.touches[0].clientX - e.touches[1].clientX,
-        e.touches[0].clientY - e.touches[1].clientY
-      );
+      const s = simRef.current;
+      const rect = canvasRef.current?.getBoundingClientRect();
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      const dist = Math.hypot(dx, dy);
+      const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2 - (rect?.left || 0);
+      const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2 - (rect?.top || 0);
 
-      if (s.lastTouchDistance) {
-        const factor = dist / s.lastTouchDistance;
-        const newK = Math.min(Math.max(s.transform.k * factor, 0.35), 3.5);
-        s.transform.k = newK;
+      if (s.lastPinchDist && s.lastPinchMid) {
+        const factor = dist / s.lastPinchDist;
+        const nextK = Math.min(Math.max(s.transform.k * factor, 0.35), 3.2);
+        s.transform.x = midX - (s.lastPinchMid.x - s.transform.x) * (nextK / s.transform.k);
+        s.transform.y = midY - (s.lastPinchMid.y - s.transform.y) * (nextK / s.transform.k);
+        s.transform.k = nextK;
+        scheduleFrame();
       }
-      s.lastTouchDistance = dist;
+      s.lastPinchDist = dist;
+      s.lastPinchMid = { x: midX, y: midY };
     }
   };
 
-  // Zoom Controls
-  const zoomIn = () => {
-    const s = stateRef.current;
-    const newK = Math.min(s.transform.k * 1.25, 3.5);
-    s.transform.k = newK;
+  const handleTouchEnd = (e) => {
+    if (e.touches.length < 2) {
+      simRef.current.lastPinchDist = null;
+      simRef.current.lastPinchMid = null;
+    }
   };
 
-  const zoomOut = () => {
-    const s = stateRef.current;
-    const newK = Math.max(s.transform.k * 0.8, 0.35);
-    s.transform.k = newK;
+  const zoomCenter = (factor) => {
+    const s = simRef.current;
+    const cx = s.width / 2;
+    const cy = s.height / 2;
+    const nextK = Math.min(Math.max(s.transform.k * factor, 0.35), 3.2);
+    s.transform.x = cx - (cx - s.transform.x) * (nextK / s.transform.k);
+    s.transform.y = cy - (cy - s.transform.y) * (nextK / s.transform.k);
+    s.transform.k = nextK;
+    scheduleFrame();
   };
 
-  const resetView = () => {
-    const s = stateRef.current;
-    s.transform = { x: 0, y: 0, k: 1 };
-    s.alpha = 1;
-  };
+  const highlightedSub =
+    scope === 'vault' && worldHighlightId
+      ? allSubjects.find((s) => s.id === worldHighlightId)
+      : null;
 
   return (
-    <div
-      ref={containerRef}
-      style={{
-        position: 'relative',
-        width: '100%',
-        height: 'calc(100vh - 160px)',
-        minHeight: '480px',
-        backgroundColor: '#111113',
-        borderRadius: 'var(--radius-l)',
-        border: '1px solid var(--border)',
-        overflow: 'hidden',
-        userSelect: 'none'
-      }}
-    >
-      {/* Interactive Canvas */}
+    <div ref={containerRef} className="graph-container">
       <canvas
         ref={canvasRef}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerCancel}
         onWheel={handleWheel}
         onTouchStart={handleTouchStart}
         onTouchMove={handleTouchMove}
+        onTouchEnd={handleTouchEnd}
         style={{
+          position: 'absolute',
+          inset: 0,
           display: 'block',
           width: '100%',
           height: '100%',
@@ -668,61 +831,66 @@ export default function NetworkDiagramView({
         }}
       />
 
-      {/* Obsidian Header Controls Bar */}
+      {/* Minimal top floating bar: Subject vs World toggle + search toggle */}
       <div
         style={{
           position: 'absolute',
-          top: '12px',
-          left: '12px',
-          right: '12px',
+          top: '10px',
+          left: '10px',
+          right: '10px',
           display: 'flex',
-          justifyContent: 'space-between',
           alignItems: 'center',
+          justifyContent: 'space-between',
           gap: '8px',
-          pointerEvents: 'none',
-          flexWrap: 'wrap'
+          pointerEvents: 'none'
         }}
       >
-        {/* Left: Scope Selector & Stats */}
         <div
           style={{
             display: 'flex',
             alignItems: 'center',
-            gap: '6px',
+            gap: '2px',
             pointerEvents: 'auto',
-            background: 'var(--bg-surface)',
+            background: 'rgba(22, 22, 26, 0.92)',
             border: '1px solid var(--border)',
             borderRadius: 'var(--radius-m)',
-            padding: '3px 4px'
+            padding: '3px'
           }}
         >
           <button
-            onClick={() => setScope('vault')}
-            style={{
-              padding: '5px 10px',
-              fontSize: '11.5px',
-              fontWeight: 500,
-              background: scope === 'vault' ? 'var(--bg-raised)' : 'transparent',
-              color: scope === 'vault' ? 'var(--text-primary)' : 'var(--text-dim)',
-              borderRadius: 'var(--radius-s)',
-              border: 'none'
+            onClick={() => {
+              setScope('local');
+              setWorldHighlightId(null);
             }}
-          >
-            Vault Graph
-          </button>
-          <button
-            onClick={() => setScope('local')}
             style={{
               padding: '5px 10px',
-              fontSize: '11.5px',
-              fontWeight: 500,
+              fontSize: '12px',
+              fontWeight: scope === 'local' ? 600 : 500,
               background: scope === 'local' ? 'var(--bg-raised)' : 'transparent',
               color: scope === 'local' ? 'var(--text-primary)' : 'var(--text-dim)',
-              borderRadius: 'var(--radius-s)',
-              border: 'none'
+              borderRadius: '6px',
+              whiteSpace: 'nowrap'
             }}
           >
-            {subject.name}
+            {subject?.name || 'Subject'}
+          </button>
+
+          <button
+            onClick={() => {
+              setScope('vault');
+              setWorldHighlightId(null);
+            }}
+            style={{
+              padding: '5px 10px',
+              fontSize: '12px',
+              fontWeight: scope === 'vault' ? 600 : 500,
+              background: scope === 'vault' ? 'var(--bg-raised)' : 'transparent',
+              color: scope === 'vault' ? 'var(--text-primary)' : 'var(--text-dim)',
+              borderRadius: '6px',
+              whiteSpace: 'nowrap'
+            }}
+          >
+            World
           </button>
 
           <span
@@ -730,159 +898,187 @@ export default function NetworkDiagramView({
               fontFamily: 'var(--font-mono)',
               fontSize: '11px',
               color: 'var(--text-dim)',
-              padding: '0 8px',
-              borderLeft: '1px solid var(--border)'
+              padding: '0 8px 0 6px',
+              whiteSpace: 'nowrap'
             }}
           >
-            {stats.nodes} nodes · {stats.links} links
+            {stats.nodes}·{stats.links}
           </span>
         </div>
 
-        {/* Right: Search Filter Input */}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '6px',
-            pointerEvents: 'auto',
-            background: 'var(--bg-surface)',
-            border: '1px solid var(--border)',
-            borderRadius: 'var(--radius-m)',
-            padding: '4px 10px'
-          }}
-        >
-          <Search size={13} color="var(--text-dim)" />
-          <input
-            type="text"
-            placeholder="Search nodes..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+        {/* Collapsible graph filter */}
+        {searchOpen ? (
+          <div
             style={{
-              background: 'transparent',
-              border: 'none',
-              outline: 'none',
-              color: 'var(--text-primary)',
-              fontSize: '12px',
-              width: '110px'
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              pointerEvents: 'auto',
+              background: 'rgba(22, 22, 26, 0.96)',
+              border: '1px solid var(--border-focus)',
+              borderRadius: 'var(--radius-m)',
+              padding: '4px 8px',
+              minWidth: 0,
+              flex: '0 1 160px'
             }}
-          />
-          {searchQuery && (
+          >
+            <Search size={13} color="var(--text-dim)" style={{ flexShrink: 0 }} />
+            <input
+              type="text"
+              placeholder="Filter..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              autoFocus
+              style={{
+                background: 'transparent',
+                border: 'none',
+                outline: 'none',
+                color: 'var(--text-primary)',
+                fontSize: '12.5px',
+                width: '100%',
+                minWidth: 0
+              }}
+            />
             <button
-              onClick={() => setSearchQuery('')}
+              onClick={() => {
+                setSearchQuery('');
+                setSearchOpen(false);
+              }}
+              aria-label="Close filter"
               style={{
                 background: 'transparent',
                 color: 'var(--text-dim)',
-                fontSize: '11px',
-                padding: '0 2px'
+                display: 'flex',
+                alignItems: 'center',
+                padding: '2px'
               }}
             >
-              ×
+              <X size={14} />
             </button>
-          )}
-        </div>
+          </div>
+        ) : (
+          <button
+            onClick={() => setSearchOpen(true)}
+            aria-label="Filter graph nodes"
+            style={{
+              pointerEvents: 'auto',
+              width: '34px',
+              height: '34px',
+              background: 'rgba(22, 22, 26, 0.92)',
+              border: '1px solid var(--border)',
+              borderRadius: 'var(--radius-m)',
+              color: searchQuery ? 'var(--accent)' : 'var(--text-body)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexShrink: 0
+            }}
+          >
+            <Search size={15} />
+          </button>
+        )}
       </div>
 
-      {/* Floating Bottom Toolbar (Zoom, Center & Add) */}
+      {/* Active World highlight pill (tappable to clear) */}
+      {highlightedSub && (
+        <button
+          onClick={() => setWorldHighlightId(null)}
+          style={{
+            position: 'absolute',
+            bottom: '12px',
+            left: '12px',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '6px',
+            padding: '6px 10px',
+            background: 'rgba(22, 22, 26, 0.94)',
+            border: `1px solid ${highlightedSub.color || 'var(--accent)'}`,
+            borderRadius: 'var(--radius-m)',
+            color: 'var(--text-primary)',
+            fontSize: '12px',
+            fontWeight: 500
+          }}
+        >
+          <span
+            style={{
+              width: '7px',
+              height: '7px',
+              borderRadius: '50%',
+              background: highlightedSub.color || 'var(--accent)'
+            }}
+          />
+          <span>{highlightedSub.name} highlighted</span>
+          <X size={13} color="var(--text-dim)" />
+        </button>
+      )}
+
+      {/* Clean bottom-right zoom & fit controls */}
       <div
         style={{
           position: 'absolute',
-          bottom: '14px',
-          right: '14px',
+          bottom: '12px',
+          right: '12px',
           display: 'flex',
-          gap: '6px',
-          pointerEvents: 'auto',
-          background: 'var(--bg-surface)',
+          gap: '2px',
+          background: 'rgba(22, 22, 26, 0.92)',
           border: '1px solid var(--border)',
           borderRadius: 'var(--radius-m)',
-          padding: '4px'
+          padding: '3px'
         }}
       >
         <button
-          onClick={zoomIn}
-          title="Zoom In"
+          onClick={() => zoomCenter(0.8)}
+          title="Zoom out"
+          aria-label="Zoom out"
           style={{
             background: 'transparent',
             color: 'var(--text-body)',
-            padding: '7px',
+            width: '32px',
+            height: '32px',
             borderRadius: 'var(--radius-s)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center'
           }}
         >
-          <ZoomIn size={15} />
+          <ZoomOut size={16} />
         </button>
 
         <button
-          onClick={zoomOut}
-          title="Zoom Out"
+          onClick={() => zoomCenter(1.25)}
+          title="Zoom in"
+          aria-label="Zoom in"
           style={{
             background: 'transparent',
             color: 'var(--text-body)',
-            padding: '7px',
+            width: '32px',
+            height: '32px',
             borderRadius: 'var(--radius-s)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center'
           }}
         >
-          <ZoomOut size={15} />
+          <ZoomIn size={16} />
         </button>
 
         <button
-          onClick={resetView}
-          title="Reset View"
+          onClick={() => fitToView(scope === 'vault' ? 48 : 56)}
+          title="Fit graph"
+          aria-label="Fit graph"
           style={{
             background: 'transparent',
             color: 'var(--text-body)',
-            padding: '7px',
+            width: '32px',
+            height: '32px',
             borderRadius: 'var(--radius-s)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center'
           }}
         >
-          <RefreshCw size={15} />
+          <Maximize2 size={15} />
         </button>
-
-        <div style={{ width: '1px', background: 'var(--border)', margin: '4px 2px' }} />
-
-        <button
-          onClick={onAddNewSnippet}
-          title="Add Snippet"
-          style={{
-            background: 'var(--accent)',
-            color: '#000000',
-            padding: '7px 10px',
-            borderRadius: 'var(--radius-s)',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '4px',
-            fontSize: '12px',
-            fontWeight: 600
-          }}
-        >
-          <Plus size={15} />
-          <span>Add</span>
-        </button>
-      </div>
-
-      {/* Mobile Hint Overlay on First View */}
-      <div
-        style={{
-          position: 'absolute',
-          bottom: '14px',
-          left: '14px',
-          fontSize: '11px',
-          color: 'var(--text-dim)',
-          pointerEvents: 'none',
-          background: 'var(--bg-surface)',
-          padding: '4px 8px',
-          borderRadius: 'var(--radius-s)',
-          border: '1px solid var(--border)'
-        }}
-      >
-        Click any node to open code
       </div>
     </div>
   );
