@@ -107,11 +107,12 @@ export default function ContextMenu({ state, onClose }) {
 
   return (
     <div
+      className="modal-overlay"
       style={{
         position: 'fixed',
         inset: 0,
         zIndex: 280,
-        background: 'rgba(0, 0, 0, 0.28)'
+        background: 'rgba(0, 0, 0, 0.35)'
       }}
       onClick={(e) => {
         e.stopPropagation();

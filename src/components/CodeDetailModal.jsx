@@ -19,6 +19,7 @@ import {
   AlertCircle,
   CheckCircle2,
   XCircle,
+  MinusCircle,
   MessageSquare
 } from 'lucide-react';
 import { SUPPORTED_LANGUAGES, getLanguageLabel } from '../utils/syntaxHighlight';
@@ -28,6 +29,7 @@ import { copyToClipboard } from '../utils/clipboard';
 import { getThemeMeta } from '../utils/codeOrbitTheme';
 import { useReadingPrefs } from '../utils/readingPrefs';
 import { CHATGPT_ACTIONS, openInChatGpt } from '../utils/chatgptLink';
+import { applyRecallResult, getSnippetRecallCounts } from '../utils/recallStats';
 import { CodeSurface, formatDisplayLanguage } from './CodeBlock';
 import ReadingSettingsSheet from './ReadingSettingsSheet';
 import CodeEditor from './CodeEditor';
@@ -327,17 +329,15 @@ export default function CodeDetailModal({
   };
 
   const handleRecallResult = (result) => {
-    const isKnew = result === 'knew';
-    const updated = {
-      ...snippet,
-      recall_score: isKnew ? 'knew' : 'missed',
-      review_count: isKnew ? (snippet.review_count || 0) + 1 : (snippet.review_count || 0),
-      missed_count: !isKnew ? (snippet.missed_count || 0) + 1 : (snippet.missed_count || 0),
-      last_reviewed: new Date().toISOString(),
-      updated_at: new Date().toISOString()
-    };
+    const updated = applyRecallResult(snippet, result);
     onUpdateSnippet(updated);
-    onShowToast?.(isKnew ? 'Marked as Known' : 'Marked for Practice');
+    onShowToast?.(
+      result === 'knew'
+        ? 'Marked as Remembered'
+        : result === 'partial'
+        ? 'Marked as Partial'
+        : 'Marked as Forgot'
+    );
   };
 
   const handleTabSwitch = (nextTab) => {
@@ -879,17 +879,24 @@ export default function CodeDetailModal({
                     <div className="cv-recall-score-row">
                       <button
                         type="button"
-                        className={`cv-score-btn is-knew${snippet.recall_score === 'knew' ? ' is-selected' : ''}`}
-                        onClick={() => handleRecallResult('knew')}
-                      >
-                        <CheckCircle2 size={15} /> I knew it
-                      </button>
-                      <button
-                        type="button"
                         className={`cv-score-btn is-missed${snippet.recall_score === 'missed' ? ' is-selected' : ''}`}
                         onClick={() => handleRecallResult('missed')}
                       >
-                        <XCircle size={15} /> Missed it
+                        <XCircle size={14} /> Forgot
+                      </button>
+                      <button
+                        type="button"
+                        className={`cv-score-btn is-partial${snippet.recall_score === 'partial' ? ' is-selected' : ''}`}
+                        onClick={() => handleRecallResult('partial')}
+                      >
+                        <MinusCircle size={14} /> Partial
+                      </button>
+                      <button
+                        type="button"
+                        className={`cv-score-btn is-knew${snippet.recall_score === 'knew' ? ' is-selected' : ''}`}
+                        onClick={() => handleRecallResult('knew')}
+                      >
+                        <CheckCircle2 size={14} /> Knew
                       </button>
                     </div>
 
@@ -984,17 +991,24 @@ export default function CodeDetailModal({
                   <div className="cv-recall-score-row">
                     <button
                       type="button"
-                      className={`cv-score-btn is-knew${snippet.recall_score === 'knew' ? ' is-selected' : ''}`}
-                      onClick={() => handleRecallResult('knew')}
-                    >
-                      <CheckCircle2 size={15} /> I knew it
-                    </button>
-                    <button
-                      type="button"
                       className={`cv-score-btn is-missed${snippet.recall_score === 'missed' ? ' is-selected' : ''}`}
                       onClick={() => handleRecallResult('missed')}
                     >
-                      <XCircle size={15} /> Missed it
+                      <XCircle size={14} /> Forgot
+                    </button>
+                    <button
+                      type="button"
+                      className={`cv-score-btn is-partial${snippet.recall_score === 'partial' ? ' is-selected' : ''}`}
+                      onClick={() => handleRecallResult('partial')}
+                    >
+                      <MinusCircle size={14} /> Partial
+                    </button>
+                    <button
+                      type="button"
+                      className={`cv-score-btn is-knew${snippet.recall_score === 'knew' ? ' is-selected' : ''}`}
+                      onClick={() => handleRecallResult('knew')}
+                    >
+                      <CheckCircle2 size={14} /> Knew
                     </button>
                   </div>
                 </section>
@@ -1045,7 +1059,10 @@ export default function CodeDetailModal({
                   <div className="cv-detail-row">
                     <dt>Revision stats</dt>
                     <dd>
-                      Knew {snippet.review_count || 0} · Missed {snippet.missed_count || 0}
+                      {(() => {
+                        const c = getSnippetRecallCounts(snippet);
+                        return `${c.totalAttempts} attempts · ${c.remembered} knew · ${c.partial} partial · ${c.forgot} forgot`;
+                      })()}
                     </dd>
                   </div>
                   <div className="cv-detail-row">

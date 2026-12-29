@@ -5,6 +5,7 @@ import GlobalSearchBar from './components/GlobalSearchBar';
 import SerialListView from './components/SerialListView';
 import RevisionView from './components/RevisionView';
 import NetworkDiagramView from './components/NetworkDiagramView';
+import SettingsView from './components/SettingsView';
 import CodeDetailModal from './components/CodeDetailModal';
 import NewSnippetModal from './components/NewSnippetModal';
 import SubjectModal from './components/SubjectModal';
@@ -403,7 +404,7 @@ export default function App() {
 
   return (
     <div className="app-layout">
-      {/* Navbar with View Switcher, Cloud Sync Pill, Auth & Trash Actions */}
+      {/* Navbar with simplified List / Graph / Recall / Settings nav */}
       <Navbar
         activeView={activeView}
         setActiveView={setActiveView}
@@ -420,26 +421,26 @@ export default function App() {
           setNewSnippetDefaultChapter('');
           setIsNewSnippetModalOpen(true);
         }}
-        onOpenBackupModal={() => setIsBackupModalOpen(true)}
-        onOpenPhoneModal={() => setIsPhoneModalOpen(true)}
-        onOpenAuthModal={() => setIsAuthModalOpen(true)}
-        onOpenTrashModal={() => setIsTrashModalOpen(true)}
         trashCount={trashCount}
       />
 
       {/* Main Content Area */}
       <main className="main-content">
-        {/* Global Vault Search (Cross-Subject Fuzzy Search) */}
-        <GlobalSearchBar
-          snippets={snippets}
-          subjects={subjects}
-          onSelectSnippet={(snip) => setSelectedSnippet(snip)}
-          onSelectSubject={(subId) => setActiveSubjectId(subId)}
-        />
+        {/* Single unified search bar on List and Graph views */}
+        {(activeView === 'list' || activeView === 'network') && (
+          <GlobalSearchBar
+            snippets={snippets}
+            subjects={subjects}
+            activeSubject={activeSubject}
+            onSelectSnippet={(snip) => setSelectedSnippet(snip)}
+            onSelectSubject={(subId) => setActiveSubjectId(subId)}
+          />
+        )}
 
-        {/* Dynamic View: Serial List, Revision Mode, or Obsidian-style Graph */}
+        {/* Dynamic View: List, Graph, Revision, or Settings */}
         {activeView === 'list' ? (
           <SerialListView
+            key={activeSubject.id}
             subject={activeSubject}
             snippets={currentSubjectSnippets}
             onSelectSnippet={(snip) => setSelectedSnippet(snip)}
@@ -462,9 +463,25 @@ export default function App() {
           <RevisionView
             subject={activeSubject}
             snippets={currentSubjectSnippets}
+            allSubjects={subjects}
+            allSnippets={snippets}
             onUpdateSnippet={handleUpdateSnippet}
             onSelectSnippet={(snip) => setSelectedSnippet(snip)}
             onShowToast={showToast}
+          />
+        ) : activeView === 'settings' ? (
+          <SettingsView
+            syncStatus={syncStatus}
+            user={user}
+            trashCount={trashCount}
+            subjectsCount={subjects.length}
+            snippetsCount={snippets.length}
+            onManualSync={handleManualSync}
+            onOpenPhoneModal={() => setIsPhoneModalOpen(true)}
+            onOpenAuthModal={() => setIsAuthModalOpen(true)}
+            onOpenSubjectModal={() => setIsSubjectModalOpen(true)}
+            onOpenBackupModal={() => setIsBackupModalOpen(true)}
+            onOpenTrashModal={() => setIsTrashModalOpen(true)}
           />
         ) : (
           <NetworkDiagramView

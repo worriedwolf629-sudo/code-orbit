@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { Search, X } from 'lucide-react';
 import { searchVaultSnippets } from '../utils/searchService';
 import { InlineCodeHighlight } from './CodeBlock';
@@ -6,23 +6,22 @@ import { InlineCodeHighlight } from './CodeBlock';
 export default function GlobalSearchBar({
   snippets,
   subjects,
+  activeSubject,
   onSelectSnippet,
   onSelectSubject
 }) {
   const [query, setQuery] = useState('');
+  const [scope, setScope] = useState('all'); // 'all' | 'subject'
   const [isOpen, setIsOpen] = useState(false);
-  const [results, setResults] = useState([]);
   const [selectedIndex, setSelectedIndex] = useState(0);
 
   const containerRef = useRef(null);
   const inputRef = useRef(null);
 
-  // Global Keyboard Shortcut: Cmd+K / Ctrl+K or '/' to focus search
   useEffect(() => {
     const handleKeyDown = (e) => {
-      // Don't intercept if user is typing in an input/textarea
       const tag = (e.target?.tagName || '').toLowerCase();
-      if (tag === 'input' || tag === 'textarea' || e.target.isContentEditable) {
+      if (tag === 'input' || tag === 'textarea' || e.target?.isContentEditable) {
         if (e.key === 'Escape' && isOpen) {
           setIsOpen(false);
           inputRef.current?.blur();
@@ -48,7 +47,6 @@ export default function GlobalSearchBar({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen]);
 
-  // Click outside listener to close dropdown
   useEffect(() => {
     const handleClickOutside = (e) => {
       if (containerRef.current && !containerRef.current.contains(e.target)) {
@@ -59,23 +57,21 @@ export default function GlobalSearchBar({
     return () => document.removeEventListener('pointerdown', handleClickOutside);
   }, []);
 
-  // Update fuzzy search results as user types
-  useEffect(() => {
-    if (!query.trim()) {
-      setResults([]);
-      setSelectedIndex(0);
-      return;
+  const scopedSnippets = useMemo(() => {
+    if (scope === 'subject' && activeSubject?.id) {
+      return (snippets || []).filter((s) => s.subjectId === activeSubject.id);
     }
+    return snippets || [];
+  }, [scope, activeSubject?.id, snippets]);
 
-    const matches = searchVaultSnippets(query, snippets, subjects, 20);
-    setResults(matches);
-    setSelectedIndex(0);
-    setIsOpen(true);
-  }, [query, snippets, subjects]);
+  const results = useMemo(() => {
+    if (!query.trim()) return [];
+    return searchVaultSnippets(query, scopedSnippets, subjects, 24);
+  }, [query, scopedSnippets, subjects]);
 
   const handlePickResult = (result) => {
     if (!result) return;
-    if (result.subject && result.subject.id) {
+    if (result.subject?.id) {
       onSelectSubject(result.subject.id);
     }
     onSelectSnippet(result.snippet);
@@ -101,14 +97,7 @@ export default function GlobalSearchBar({
   };
 
   return (
-    <div
-      ref={containerRef}
-      style={{
-        position: 'relative',
-        width: '100%'
-      }}
-    >
-      {/* Search Input Bar */}
+    <div ref={containerRef} style={{ position: 'relative', width: '100%' }}>
       <div
         style={{
           display: 'flex',
@@ -117,9 +106,8 @@ export default function GlobalSearchBar({
           background: 'var(--bg-surface)',
           border: '1px solid var(--border)',
           borderRadius: 'var(--radius-m)',
-          padding: '0 12px',
-          minHeight: '42px',
-          transition: 'border-color 0.12s ease'
+          padding: '0 6px 0 12px',
+          minHeight: '44px'
         }}
       >
         <Search size={16} color="var(--text-dim)" style={{ flexShrink: 0 }} />
@@ -127,9 +115,17 @@ export default function GlobalSearchBar({
         <input
           ref={inputRef}
           type="text"
-          placeholder="Search snippets, notes, code..."
+          placeholder={
+            scope === 'subject' && activeSubject?.name
+              ? `Search ${activeSubject.name}...`
+              : 'Search code, titles, notes...'
+          }
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setSelectedIndex(0);
+            if (e.target.value.trim()) setIsOpen(true);
+          }}
           onFocus={() => {
             if (query.trim()) setIsOpen(true);
           }}
@@ -146,45 +142,58 @@ export default function GlobalSearchBar({
           }}
         />
 
-        {query ? (
+        {query && (
           <button
+            type="button"
             onClick={() => {
               setQuery('');
-              setResults([]);
               setIsOpen(false);
               inputRef.current?.focus();
             }}
-            title="Clear search"
+            aria-label="Clear search"
             style={{
               background: 'transparent',
-              border: 'none',
-              padding: '6px',
+              width: '32px',
+              height: '32px',
+              borderRadius: '8px',
               color: 'var(--text-dim)',
-              display: 'flex',
+              display: 'inline-flex',
               alignItems: 'center',
               justifyContent: 'center',
-              cursor: 'pointer'
+              flexShrink: 0
             }}
           >
             <X size={15} />
           </button>
-        ) : (
-          <span
-            className="hide-on-small-mobile"
-            style={{
-              fontSize: '11px',
-              fontFamily: 'var(--font-mono)',
-              color: 'var(--text-dim)',
-              background: 'var(--bg-base)',
-              border: '1px solid var(--border)',
-              borderRadius: '4px',
-              padding: '2px 6px',
-              userSelect: 'none'
-            }}
-          >
-            ⌘K
-          </span>
         )}
+
+        {/* Unified scope toggle chip */}
+        <button
+          type="button"
+          onClick={() => {
+            setScope((prev) => (prev === 'all' ? 'subject' : 'all'));
+            setSelectedIndex(0);
+            inputRef.current?.focus();
+          }}
+          title="Toggle search scope"
+          style={{
+            height: '30px',
+            padding: '0 9px',
+            borderRadius: '7px',
+            background: scope === 'subject' ? 'var(--accent-dim)' : 'var(--bg-raised)',
+            border: `1px solid ${scope === 'subject' ? 'var(--accent)' : 'var(--border)'}`,
+            color: scope === 'subject' ? 'var(--accent)' : 'var(--text-body)',
+            fontSize: '11.5px',
+            fontWeight: 600,
+            whiteSpace: 'nowrap',
+            flexShrink: 0,
+            maxWidth: '92px',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis'
+          }}
+        >
+          {scope === 'subject' && activeSubject?.name ? activeSubject.name : 'All'}
+        </button>
       </div>
 
       {/* Floating Results Dropdown */}
@@ -197,9 +206,9 @@ export default function GlobalSearchBar({
             right: 0,
             maxHeight: '380px',
             backgroundColor: 'var(--bg-surface)',
-            border: '1px solid var(--border)',
+            border: '1px solid var(--border-focus)',
             borderRadius: 'var(--radius-l)',
-            boxShadow: '0 12px 36px rgba(0, 0, 0, 0.65)',
+            boxShadow: '0 14px 36px rgba(0, 0, 0, 0.65)',
             zIndex: 150,
             overflowY: 'auto',
             display: 'flex',
@@ -215,7 +224,7 @@ export default function GlobalSearchBar({
                 fontSize: '13px'
               }}
             >
-              No code snippets found matching "{query}".
+              No matches for "{query}" in {scope === 'subject' ? activeSubject?.name : 'all subjects'}.
             </div>
           ) : (
             <div style={{ padding: '6px' }}>
@@ -231,8 +240,8 @@ export default function GlobalSearchBar({
                   justifyContent: 'space-between'
                 }}
               >
-                <span>Matching Vault Snippets ({results.length})</span>
-                <span className="hide-on-small-mobile">Use ↑ ↓ and Enter</span>
+                <span>Results ({results.length})</span>
+                <span className="hide-on-small-mobile">↑ ↓ · Enter</span>
               </div>
 
               {results.map((res, index) => {
@@ -252,8 +261,7 @@ export default function GlobalSearchBar({
                       display: 'flex',
                       flexDirection: 'column',
                       gap: '4px',
-                      transition: 'background-color 0.1s ease',
-                      borderLeft: isSelected ? `2px solid ${subject.color || 'var(--accent)'}` : '2px solid transparent'
+                      borderLeft: isSelected ? '2px solid var(--accent)' : '2px solid transparent'
                     }}
                   >
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
@@ -261,21 +269,17 @@ export default function GlobalSearchBar({
                         <span
                           style={{
                             fontFamily: 'var(--font-mono)',
-                            fontSize: '10px',
-                            fontWeight: 700,
-                            color: subject.color || 'var(--accent)',
-                            background: `${subject.color || 'var(--accent)'}15`,
-                            padding: '2px 6px',
-                            borderRadius: '3px',
+                            fontSize: '11px',
+                            fontWeight: 600,
+                            color: 'var(--text-dim)',
                             flexShrink: 0
                           }}
                         >
-                          #{snippet.serialNumber || 1}
+                          {String(snippet.serialNumber || 1).padStart(2, '0')}
                         </span>
-
                         <span
                           style={{
-                            fontSize: '13px',
+                            fontSize: '13.5px',
                             fontWeight: 600,
                             color: 'var(--text-primary)',
                             overflow: 'hidden',
@@ -288,16 +292,10 @@ export default function GlobalSearchBar({
                       </div>
 
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
-                        <span
-                          style={{
-                            fontSize: '11px',
-                            color: 'var(--text-body)',
-                            fontWeight: 500
-                          }}
-                        >
+                        <span style={{ fontSize: '11px', color: 'var(--text-body)' }}>
                           {subject.name}
+                          {snippet.chapter ? ` · ${snippet.chapter}` : ''}
                         </span>
-
                         <span
                           style={{
                             fontSize: '10px',
@@ -305,7 +303,7 @@ export default function GlobalSearchBar({
                             color: 'var(--text-dim)',
                             background: 'var(--bg-base)',
                             padding: '2px 5px',
-                            borderRadius: '3px',
+                            borderRadius: '4px',
                             textTransform: 'uppercase',
                             fontFamily: 'var(--font-mono)'
                           }}
@@ -315,7 +313,6 @@ export default function GlobalSearchBar({
                       </div>
                     </div>
 
-                    {/* Matched context snippet (syntax highlighted for code matches) */}
                     {matchedIn !== 'title' && matchSnippet && (
                       matchedIn === 'code' ? (
                         <div className="search-code-preview">
@@ -324,17 +321,17 @@ export default function GlobalSearchBar({
                       ) : (
                         <div
                           style={{
-                            fontSize: '11px',
+                            fontSize: '11.5px',
                             color: 'var(--text-dim)',
                             background: 'var(--bg-base)',
                             padding: '3px 8px',
-                            borderRadius: '4px',
+                            borderRadius: '5px',
                             overflow: 'hidden',
                             textOverflow: 'ellipsis',
                             whiteSpace: 'nowrap'
                           }}
                         >
-                          <span style={{ color: 'var(--accent)' }}>[{matchedIn}]:</span> {matchSnippet}
+                          <span style={{ color: 'var(--accent)' }}>{matchedIn}:</span> {matchSnippet}
                         </div>
                       )
                     )}

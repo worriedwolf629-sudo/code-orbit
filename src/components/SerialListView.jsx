@@ -1,18 +1,25 @@
 import React, { useState, useMemo } from 'react';
 import {
   Copy,
-  Check,
   ChevronUp,
   ChevronDown,
   ChevronRight,
-  Search,
   Plus,
   ArrowUpDown,
   Star,
   Trash2,
-  FolderPlus
+  FolderPlus,
+  SlidersHorizontal,
+  MoreVertical,
+  X,
+  MessageSquare,
+  Check
 } from 'lucide-react';
 import { copyToClipboard } from '../utils/clipboard';
+import { getRecallStatusColor } from '../utils/recallStats';
+import { openInChatGpt } from '../utils/chatgptLink';
+import { formatDisplayLanguage } from './CodeBlock';
+import { normalizeLanguage } from '../utils/languageDetect';
 import ContextMenu, { useLongPressMenu } from './ContextMenu';
 
 const OPEN_CHAPTERS_KEY = 'codeorbit_open_chapters_v1';
@@ -30,7 +37,7 @@ function saveOpenChapters(map) {
   try {
     localStorage.setItem(OPEN_CHAPTERS_KEY, JSON.stringify(map));
   } catch {
-    // ignore storage quota errors
+    // ignore storage errors
   }
 }
 
@@ -38,17 +45,17 @@ function SnippetRow({
   item,
   index,
   listLength,
-  subjectColor,
-  isCopied,
+  isReorderMode,
   chapterScope,
   sortAsc,
   onSelect,
   onToggleStar,
-  onQuickCopy,
   onMoveSnippet,
   onOpenContextMenu
 }) {
   const isLast = index === listLength - 1;
+  const statusColor = getRecallStatusColor(item);
+  const langLabel = formatDisplayLanguage(normalizeLanguage(item.language || 'java'));
   const press = useLongPressMenu((pos) => onOpenContextMenu(pos, item));
 
   return (
@@ -60,129 +67,172 @@ function SnippetRow({
       onTouchCancel={press.onTouchCancel}
       onClick={() => {
         if (press.consumeLongPressClick()) return;
-        onSelect(item);
+        if (!isReorderMode) onSelect(item);
       }}
       className="serial-card-item"
       style={{
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
-        gap: '8px',
-        minHeight: '50px',
-        padding: '10px 10px 10px 12px',
+        gap: '4px',
+        minHeight: '56px',
+        padding: '4px 4px 4px 14px',
         borderBottom: isLast ? 'none' : '1px solid var(--border)',
-        cursor: 'pointer',
+        cursor: isReorderMode ? 'default' : 'pointer',
         userSelect: 'none',
         WebkitUserSelect: 'none',
         WebkitTouchCallout: 'none'
       }}
     >
-      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flex: 1, minWidth: 0 }}>
+      {/* Left: serial + title + subtle lang/status */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flex: 1, minWidth: 0 }}>
         <span
           style={{
             fontFamily: 'var(--font-mono)',
             fontSize: '12px',
             fontWeight: 600,
-            color: subjectColor || 'var(--accent)',
+            color: 'var(--text-dim)',
             flexShrink: 0,
-            width: '22px'
+            width: '22px',
+            fontVariantNumeric: 'tabular-nums'
           }}
         >
           {String(item.serialNumber || index + 1).padStart(2, '0')}
         </span>
 
-        <span
-          style={{
-            fontSize: '14.5px',
-            fontWeight: 500,
-            color: 'var(--text-primary)',
-            lineHeight: 1.35,
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            whiteSpace: 'nowrap',
-            minWidth: 0
-          }}
-        >
-          {item.title}
-        </span>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', flex: 1, minWidth: 0 }}>
+          <span
+            style={{
+              fontSize: '14.5px',
+              fontWeight: 500,
+              color: 'var(--text-primary)',
+              lineHeight: 1.3,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap'
+            }}
+          >
+            {item.title}
+          </span>
+          <span
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              fontSize: '11.5px',
+              color: 'var(--text-dim)',
+              lineHeight: 1.2
+            }}
+          >
+            <span>{langLabel}</span>
+            {statusColor && (
+              <span
+                title={
+                  item.recall_score === 'knew'
+                    ? 'Remembered'
+                    : item.recall_score === 'partial'
+                    ? 'Partially remembered'
+                    : 'Needs practice'
+                }
+                style={{
+                  width: '6px',
+                  height: '6px',
+                  borderRadius: '50%',
+                  background: statusColor,
+                  flexShrink: 0
+                }}
+              />
+            )}
+          </span>
+        </div>
       </div>
 
+      {/* Right: 44x44px touch targets (Star + menu, or Up/Down in Reorder mode) */}
       <div
-        style={{ display: 'flex', alignItems: 'center', gap: '2px', flexShrink: 0 }}
+        style={{ display: 'flex', alignItems: 'center', flexShrink: 0 }}
         onClick={(e) => e.stopPropagation()}
       >
-        <button
-          onClick={(e) => onToggleStar(e, item)}
-          title={item.is_starred ? 'Unstar' : 'Star for exam'}
-          aria-label="Star snippet"
-          style={{
-            width: '30px',
-            height: '30px',
-            borderRadius: 'var(--radius-s)',
-            background: 'transparent',
-            color: item.is_starred ? '#f59e0b' : 'var(--text-dim)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center'
-          }}
-        >
-          <Star size={14} fill={item.is_starred ? '#f59e0b' : 'none'} />
-        </button>
+        {isReorderMode ? (
+          <>
+            <button
+              type="button"
+              onClick={() => onMoveSnippet(item.id, sortAsc ? -1 : 1, chapterScope)}
+              aria-label={`Move ${item.title} up`}
+              disabled={index === 0}
+              style={{
+                width: '44px',
+                height: '44px',
+                borderRadius: '10px',
+                background: 'transparent',
+                color: 'var(--text-primary)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center'
+              }}
+            >
+              <ChevronUp size={19} />
+            </button>
+            <button
+              type="button"
+              onClick={() => onMoveSnippet(item.id, sortAsc ? 1 : -1, chapterScope)}
+              aria-label={`Move ${item.title} down`}
+              disabled={index === listLength - 1}
+              style={{
+                width: '44px',
+                height: '44px',
+                borderRadius: '10px',
+                background: 'transparent',
+                color: 'var(--text-primary)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center'
+              }}
+            >
+              <ChevronDown size={19} />
+            </button>
+          </>
+        ) : (
+          <>
+            <button
+              type="button"
+              onClick={(e) => onToggleStar(e, item)}
+              aria-label={item.is_starred ? 'Remove bookmark' : 'Bookmark snippet'}
+              style={{
+                width: '44px',
+                height: '44px',
+                borderRadius: '10px',
+                background: 'transparent',
+                color: item.is_starred ? 'var(--bookmark)' : 'var(--text-dim)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center'
+              }}
+            >
+              <Star size={17} fill={item.is_starred ? '#FFB52E' : 'none'} />
+            </button>
 
-        <button
-          onClick={(e) => onQuickCopy(e, item)}
-          title="Copy code"
-          aria-label={`Copy ${item.title}`}
-          style={{
-            width: '30px',
-            height: '30px',
-            borderRadius: 'var(--radius-s)',
-            background: isCopied ? 'var(--accent-dim)' : 'transparent',
-            color: isCopied ? 'var(--accent)' : 'var(--text-dim)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center'
-          }}
-        >
-          {isCopied ? <Check size={14} /> : <Copy size={14} />}
-        </button>
-
-        <div style={{ display: 'flex', flexDirection: 'column', marginLeft: '2px' }}>
-          <button
-            onClick={() => onMoveSnippet(item.id, sortAsc ? -1 : 1, chapterScope)}
-            aria-label="Move up"
-            title="Move up"
-            disabled={index === 0}
-            style={{
-              width: '22px',
-              height: '16px',
-              background: 'transparent',
-              color: 'var(--text-dim)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center'
-            }}
-          >
-            <ChevronUp size={13} />
-          </button>
-          <button
-            onClick={() => onMoveSnippet(item.id, sortAsc ? 1 : -1, chapterScope)}
-            aria-label="Move down"
-            title="Move down"
-            disabled={index === listLength - 1}
-            style={{
-              width: '22px',
-              height: '16px',
-              background: 'transparent',
-              color: 'var(--text-dim)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center'
-            }}
-          >
-            <ChevronDown size={13} />
-          </button>
-        </div>
+            <button
+              type="button"
+              aria-label={`Actions for ${item.title}`}
+              onClick={(e) => {
+                const rect = e.currentTarget.getBoundingClientRect();
+                onOpenContextMenu({ x: rect.left - 140, y: rect.bottom + 4 }, item);
+              }}
+              style={{
+                width: '44px',
+                height: '44px',
+                borderRadius: '10px',
+                background: 'transparent',
+                color: 'var(--text-dim)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center'
+              }}
+            >
+              <MoreVertical size={17} />
+            </button>
+          </>
+        )}
       </div>
     </div>
   );
@@ -192,7 +242,6 @@ function ChapterHeader({
   group,
   isOpen,
   isFiltering,
-  subjectColor,
   onToggle,
   onAddCode,
   onOpenContextMenu
@@ -226,9 +275,9 @@ function ChapterHeader({
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
-        gap: '8px',
-        minHeight: '50px',
-        padding: '10px 10px 10px 12px',
+        gap: '6px',
+        minHeight: '52px',
+        padding: '4px 4px 4px 12px',
         cursor: 'pointer',
         background: isOpen ? 'var(--bg-raised)' : 'var(--bg-surface)',
         borderBottom: isOpen ? '1px solid var(--border)' : 'none',
@@ -239,19 +288,10 @@ function ChapterHeader({
     >
       <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flex: 1, minWidth: 0 }}>
         {isOpen ? (
-          <ChevronDown size={16} color="var(--text-body)" style={{ flexShrink: 0 }} />
+          <ChevronDown size={16} color="var(--accent)" style={{ flexShrink: 0 }} />
         ) : (
           <ChevronRight size={16} color="var(--text-dim)" style={{ flexShrink: 0 }} />
         )}
-        <span
-          style={{
-            width: '7px',
-            height: '7px',
-            borderRadius: '50%',
-            background: group.isGeneral ? 'var(--text-dim)' : subjectColor || 'var(--accent)',
-            flexShrink: 0
-          }}
-        />
         <span
           style={{
             fontSize: '14.5px',
@@ -269,10 +309,10 @@ function ChapterHeader({
             fontFamily: 'var(--font-mono)',
             fontSize: '11.5px',
             color: 'var(--text-dim)',
+            padding: '1px 6px',
+            borderRadius: '999px',
             background: 'var(--bg-base)',
             border: '1px solid var(--border)',
-            padding: '1px 7px',
-            borderRadius: '999px',
             flexShrink: 0
           }}
         >
@@ -289,10 +329,10 @@ function ChapterHeader({
         title={group.isGeneral ? 'Add code' : `Add code in ${group.name}`}
         aria-label={group.isGeneral ? 'Add code' : `Add code in ${group.name}`}
         style={{
-          width: '32px',
-          height: '32px',
-          borderRadius: 'var(--radius-s)',
-          background: 'var(--accent-dim)',
+          width: '44px',
+          height: '44px',
+          borderRadius: '10px',
+          background: 'transparent',
           color: 'var(--accent)',
           display: 'inline-flex',
           alignItems: 'center',
@@ -300,7 +340,7 @@ function ChapterHeader({
           flexShrink: 0
         }}
       >
-        <Plus size={16} strokeWidth={2.4} />
+        <Plus size={19} strokeWidth={2.4} />
       </button>
     </div>
   );
@@ -319,11 +359,12 @@ export default function SerialListView({
   onShowToast,
   onUpdateSnippet
 }) {
-  const [searchQuery, setSearchQuery] = useState('');
-  const [copiedId, setCopiedId] = useState(null);
+  // Mounted with key={activeSubject.id} in App.jsx so filters reset cleanly on subject switch!
   const [sortAsc, setSortAsc] = useState(true);
   const [starredOnly, setStarredOnly] = useState(false);
   const [selectedTag, setSelectedTag] = useState(null);
+  const [isFilterOpen, setIsFilterOpen] = useState(false);
+  const [isReorderMode, setIsReorderMode] = useState(false);
   const [showAddChapter, setShowAddChapter] = useState(false);
   const [newChapterName, setNewChapterName] = useState('');
   const [openChapters, setOpenChapters] = useState(loadOpenChapters);
@@ -340,30 +381,15 @@ export default function SerialListView({
   );
 
   const filteredSnippets = useMemo(() => {
-    const q = searchQuery.toLowerCase().trim();
     return safeSnippets.filter((item) => {
       if (!item) return false;
       if (starredOnly && !item.is_starred) return false;
       if (selectedTag && (!Array.isArray(item.tags) || !item.tags.includes(selectedTag))) {
         return false;
       }
-      if (!q) return true;
-      const title = String(item.title || '').toLowerCase();
-      const code = String(item.code || '').toLowerCase();
-      const lang = String(item.language || '').toLowerCase();
-      const notes = String(item.notes || '').toLowerCase();
-      const chapter = String(item.chapter || '').toLowerCase();
-      const tags = Array.isArray(item.tags) ? item.tags.join(' ').toLowerCase() : '';
-      return (
-        title.includes(q) ||
-        code.includes(q) ||
-        lang.includes(q) ||
-        tags.includes(q) ||
-        notes.includes(q) ||
-        chapter.includes(q)
-      );
+      return true;
     });
-  }, [safeSnippets, starredOnly, selectedTag, searchQuery]);
+  }, [safeSnippets, starredOnly, selectedTag]);
 
   const sortItems = (list) =>
     [...list].sort((a, b) =>
@@ -395,7 +421,8 @@ export default function SerialListView({
   }, [subject?.chapters, safeSnippets]);
 
   const hasChapters = chapterNames.length > 0;
-  const isFiltering = Boolean(searchQuery.trim() || starredOnly || selectedTag);
+  const activeFilterCount = (starredOnly ? 1 : 0) + (selectedTag ? 1 : 0) + (!sortAsc ? 1 : 0);
+  const isFiltering = Boolean(starredOnly || selectedTag);
 
   const toggleChapter = (name) => {
     const key = `${subject.id}::${name}`;
@@ -425,16 +452,12 @@ export default function SerialListView({
     setShowAddChapter(false);
   };
 
-  const handleQuickCopy = async (e, snippet) => {
-    e?.stopPropagation?.();
-    const res = await copyToClipboard(snippet.code || '');
-    if (res.success) {
-      setCopiedId(snippet.id);
-      onShowToast('Copied to clipboard');
-      setTimeout(() => setCopiedId(null), 1800);
-    } else {
-      onShowToast('Copy failed, select manually');
+  const handleToggleReorder = () => {
+    if (!isReorderMode && isFiltering) {
+      onShowToast('Clear filters to reorder snippets safely');
+      return;
     }
+    setIsReorderMode((prev) => !prev);
   };
 
   const handleToggleStar = (e, snippet) => {
@@ -446,7 +469,7 @@ export default function SerialListView({
       updated_at: new Date().toISOString()
     };
     onUpdateSnippet(updated);
-    onShowToast(updated.is_starred ? 'Added to Exam List' : 'Removed from Exam List');
+    onShowToast(updated.is_starred ? 'Bookmarked' : 'Bookmark removed');
   };
 
   const openSnippetMenu = (pos, item) => {
@@ -458,7 +481,15 @@ export default function SerialListView({
         {
           label: 'Copy code',
           icon: Copy,
-          onClick: () => handleQuickCopy(null, item)
+          onClick: async () => {
+            const res = await copyToClipboard(item.code || '');
+            onShowToast(res.success ? 'Copied code' : 'Copy failed');
+          }
+        },
+        {
+          label: 'Ask ChatGPT (Hint)',
+          icon: MessageSquare,
+          onClick: () => openInChatGpt(item, 'hint', onShowToast)
         },
         ...(onDeleteSnippet
           ? [
@@ -514,8 +545,6 @@ export default function SerialListView({
     });
   };
 
-  const starredCount = safeSnippets.filter((s) => s.is_starred).length;
-
   const chapterGroups = hasChapters
     ? chapterNames.map((name) => {
         const key = name.toLowerCase();
@@ -533,109 +562,128 @@ export default function SerialListView({
     ? sortItems(filteredSnippets.filter((s) => !(s.chapter || '').trim()))
     : [];
 
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-      {/* Clean filter row + Add Chapter button */}
-      <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
-        <div style={{ flex: 1, minWidth: 0, position: 'relative' }}>
-          <Search
-            size={14}
-            style={{
-              position: 'absolute',
-              left: '10px',
-              top: '50%',
-              transform: 'translateY(-50%)',
-              color: 'var(--text-dim)',
-              pointerEvents: 'none'
-            }}
-          />
-          <input
-            type="text"
-            placeholder={`Filter ${subject.name}...`}
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            style={{
-              width: '100%',
-              minHeight: '38px',
-              padding: '7px 10px 7px 30px',
-              background: 'var(--bg-surface)',
-              border: '1px solid var(--border)',
-              borderRadius: 'var(--radius-m)',
-              color: 'var(--text-primary)',
-              fontSize: '13px'
-            }}
-          />
-        </div>
+  const starredCount = safeSnippets.filter((s) => s.is_starred).length;
 
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+      {/* Clean single-row action bar: Chapter | Filter | Reorder */}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
         <button
           type="button"
           onClick={() => setShowAddChapter((v) => !v)}
-          title="Add chapter"
-          aria-label="Add chapter"
           style={{
-            minHeight: '38px',
-            padding: '0 10px',
-            background: showAddChapter ? 'var(--bg-raised)' : 'var(--bg-surface)',
-            border: showAddChapter ? '1px solid var(--accent)' : '1px solid var(--border)',
+            minHeight: '40px',
+            padding: '0 12px',
             borderRadius: 'var(--radius-m)',
-            color: showAddChapter ? 'var(--accent)' : 'var(--text-body)',
+            background: showAddChapter ? 'var(--accent-dim)' : 'var(--bg-surface)',
+            border: `1px solid ${showAddChapter ? 'var(--accent)' : 'var(--border)'}`,
+            color: showAddChapter ? 'var(--accent)' : 'var(--text-primary)',
+            fontSize: '13px',
+            fontWeight: 500,
             display: 'inline-flex',
             alignItems: 'center',
-            gap: '4px',
-            fontSize: '12px',
-            fontWeight: 600,
-            whiteSpace: 'nowrap',
-            flexShrink: 0
+            gap: '6px'
           }}
         >
-          <FolderPlus size={14} />
-          <span>Chapter</span>
+          <FolderPlus size={15} />
+          <span>New Chapter</span>
         </button>
 
-        <button
-          onClick={() => setStarredOnly(!starredOnly)}
-          title="Exam List (starred)"
-          aria-label="Filter starred snippets"
-          style={{
-            minHeight: '38px',
-            padding: '0 10px',
-            background: starredOnly ? '#f59e0b' : 'var(--bg-surface)',
-            border: starredOnly ? '1px solid #f59e0b' : '1px solid var(--border)',
-            borderRadius: 'var(--radius-m)',
-            color: starredOnly ? '#0f0f12' : 'var(--text-body)',
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '4px',
-            fontSize: '12px',
-            fontWeight: 600,
-            whiteSpace: 'nowrap',
-            flexShrink: 0
-          }}
-        >
-          <Star size={13} fill={starredOnly ? '#0f0f12' : 'none'} />
-          <span>{starredCount}</span>
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+          <button
+            type="button"
+            onClick={() => setIsFilterOpen(true)}
+            aria-label="Open filters"
+            style={{
+              minHeight: '40px',
+              padding: '0 12px',
+              borderRadius: 'var(--radius-m)',
+              background: activeFilterCount > 0 ? 'var(--accent-dim)' : 'var(--bg-surface)',
+              border: `1px solid ${activeFilterCount > 0 ? 'var(--accent)' : 'var(--border)'}`,
+              color: activeFilterCount > 0 ? 'var(--accent)' : 'var(--text-body)',
+              fontSize: '13px',
+              fontWeight: 500,
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px'
+            }}
+          >
+            <SlidersHorizontal size={14} />
+            <span>Filter{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}</span>
+          </button>
 
-        <button
-          onClick={() => setSortAsc(!sortAsc)}
-          title={`Sort: ${sortAsc ? '1 to N' : 'N to 1'}`}
-          aria-label="Toggle sort order"
-          style={{
-            minHeight: '38px',
-            width: '38px',
-            background: 'var(--bg-surface)',
-            border: '1px solid var(--border)',
-            borderRadius: 'var(--radius-m)',
-            color: 'var(--text-body)',
-            display: 'inline-flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            flexShrink: 0
-          }}
-        >
-          <ArrowUpDown size={14} />
-        </button>
+          <button
+            type="button"
+            onClick={handleToggleReorder}
+            aria-label={isReorderMode ? 'Finish reordering' : 'Reorder snippets'}
+            style={{
+              minHeight: '40px',
+              padding: '0 12px',
+              borderRadius: 'var(--radius-m)',
+              background: isReorderMode ? 'var(--accent)' : 'var(--bg-surface)',
+              border: `1px solid ${isReorderMode ? 'var(--accent)' : 'var(--border)'}`,
+              color: isReorderMode ? 'var(--accent-text)' : 'var(--text-body)',
+              fontSize: '13px',
+              fontWeight: isReorderMode ? 600 : 500,
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '5px',
+              opacity: !isReorderMode && isFiltering ? 0.5 : 1
+            }}
+          >
+            {isReorderMode ? <Check size={14} /> : <ArrowUpDown size={14} />}
+            <span>{isReorderMode ? 'Done' : 'Reorder'}</span>
+          </button>
+        </div>
       </div>
+
+      {/* Active filter pills (shown only when a filter is applied) */}
+      {(starredOnly || selectedTag) && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' }}>
+          {starredOnly && (
+            <button
+              type="button"
+              onClick={() => setStarredOnly(false)}
+              style={{
+                height: '30px',
+                padding: '0 10px',
+                borderRadius: '999px',
+                background: 'rgba(255, 181, 46, 0.14)',
+                border: '1px solid rgba(255, 181, 46, 0.35)',
+                color: 'var(--bookmark)',
+                fontSize: '12px',
+                fontWeight: 500,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '5px'
+              }}
+            >
+              <Star size={11} fill="#FFB52E" /> Starred <X size={12} />
+            </button>
+          )}
+          {selectedTag && (
+            <button
+              type="button"
+              onClick={() => setSelectedTag(null)}
+              style={{
+                height: '30px',
+                padding: '0 10px',
+                borderRadius: '999px',
+                background: 'var(--accent-dim)',
+                border: '1px solid rgba(217, 255, 128, 0.35)',
+                color: 'var(--accent)',
+                fontSize: '12px',
+                fontWeight: 500,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '5px'
+              }}
+            >
+              #{selectedTag} <X size={12} />
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Inline Add Chapter form */}
       {showAddChapter && (
@@ -656,29 +704,29 @@ export default function SerialListView({
             autoFocus
             value={newChapterName}
             onChange={(e) => setNewChapterName(e.target.value)}
-            placeholder="Chapter name, e.g. Chapter 5"
+            placeholder="Chapter name, e.g. Chapter 6"
             style={{
               flex: 1,
               minWidth: 0,
-              minHeight: '36px',
-              padding: '6px 10px',
+              minHeight: '40px',
+              padding: '8px 12px',
               background: 'var(--bg-base)',
               border: '1px solid var(--border)',
               borderRadius: 'var(--radius-s)',
               color: 'var(--text-primary)',
-              fontSize: '13px'
+              fontSize: '13.5px'
             }}
           />
           <button
             type="submit"
             disabled={!newChapterName.trim()}
             style={{
-              minHeight: '36px',
+              minHeight: '40px',
               padding: '0 14px',
               borderRadius: 'var(--radius-s)',
               background: 'var(--accent)',
-              color: '#0f0f12',
-              fontSize: '12.5px',
+              color: 'var(--accent-text)',
+              fontSize: '13px',
               fontWeight: 600
             }}
           >
@@ -690,110 +738,102 @@ export default function SerialListView({
               setShowAddChapter(false);
               setNewChapterName('');
             }}
+            aria-label="Cancel adding chapter"
             style={{
-              minHeight: '36px',
-              padding: '0 10px',
+              minHeight: '40px',
+              width: '40px',
               borderRadius: 'var(--radius-s)',
               background: 'transparent',
               border: '1px solid var(--border)',
               color: 'var(--text-dim)',
-              fontSize: '12.5px'
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center'
             }}
           >
-            Cancel
+            <X size={16} />
           </button>
         </form>
       )}
 
-      {/* Subtle tag chips */}
-      {allTags.length > 0 && (
+      {/* Reorder mode hint */}
+      {isReorderMode && (
         <div
           style={{
-            display: 'flex',
-            gap: '5px',
-            overflowX: 'auto',
-            scrollbarWidth: 'none',
-            paddingBottom: '2px'
+            padding: '8px 12px',
+            borderRadius: 'var(--radius-m)',
+            background: 'var(--accent-dim)',
+            border: '1px solid rgba(217, 255, 128, 0.28)',
+            color: 'var(--accent)',
+            fontSize: '12.5px',
+            fontWeight: 500
           }}
         >
-          <button
-            onClick={() => setSelectedTag(null)}
-            style={{
-              padding: '3px 9px',
-              borderRadius: '999px',
-              background: selectedTag === null ? 'var(--bg-raised)' : 'transparent',
-              color: selectedTag === null ? 'var(--text-primary)' : 'var(--text-dim)',
-              fontSize: '11.5px',
-              fontWeight: selectedTag === null ? 600 : 400,
-              whiteSpace: 'nowrap',
-              flexShrink: 0
-            }}
-          >
-            All
-          </button>
-          {allTags.map((tag) => {
-            const active = selectedTag === tag;
-            return (
-              <button
-                key={tag}
-                onClick={() => setSelectedTag(active ? null : tag)}
-                style={{
-                  padding: '3px 9px',
-                  borderRadius: '999px',
-                  background: active ? 'var(--accent-dim)' : 'transparent',
-                  color: active ? 'var(--accent)' : 'var(--text-dim)',
-                  fontSize: '11.5px',
-                  fontWeight: active ? 500 : 400,
-                  whiteSpace: 'nowrap',
-                  flexShrink: 0
-                }}
-              >
-                #{tag}
-              </button>
-            );
-          })}
+          Reorder mode — tap ↑ or ↓ to move snippets, then tap Done.
         </div>
       )}
 
-      {/* Empty state (no chapters and no snippets) */}
+      {/* Empty state */}
       {!hasChapters && sortedSnippets.length === 0 && (
         <div
           style={{
             textAlign: 'center',
-            padding: '40px 20px',
+            padding: '44px 20px',
             background: 'var(--bg-surface)',
             borderRadius: 'var(--radius-l)',
             border: '1px solid var(--border)'
           }}
         >
           <p style={{ fontSize: '15px', color: 'var(--text-primary)', fontWeight: 600, marginBottom: '6px' }}>
-            {isFiltering ? 'No matching snippets' : `No snippets in ${subject.name}`}
+            {isFiltering ? 'No matching snippets' : `No code in ${subject.name} yet`}
           </p>
           <p style={{ fontSize: '13px', color: 'var(--text-dim)', marginBottom: '16px' }}>
-            {isFiltering ? 'Try clearing your filter or search.' : 'Tap New to add your first snippet.'}
+            {isFiltering ? 'Try clearing your active filters.' : 'Add your first program or organize by chapter.'}
           </p>
-          <button
-            onClick={onAddNewSnippet}
-            style={{
-              minHeight: '40px',
-              padding: '0 16px',
-              background: 'var(--accent)',
-              borderRadius: 'var(--radius-m)',
-              color: '#0f0f12',
-              fontWeight: 600,
-              fontSize: '13px',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '5px'
-            }}
-          >
-            <Plus size={15} />
-            Add Code
-          </button>
+          {isFiltering ? (
+            <button
+              type="button"
+              onClick={() => {
+                setStarredOnly(false);
+                setSelectedTag(null);
+              }}
+              style={{
+                minHeight: '42px',
+                padding: '0 16px',
+                background: 'var(--bg-raised)',
+                border: '1px solid var(--border)',
+                borderRadius: 'var(--radius-m)',
+                color: 'var(--text-primary)',
+                fontWeight: 500,
+                fontSize: '13px'
+              }}
+            >
+              Clear filters
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onAddNewSnippet}
+              style={{
+                minHeight: '42px',
+                padding: '0 18px',
+                background: 'var(--accent)',
+                borderRadius: 'var(--radius-m)',
+                color: 'var(--accent-text)',
+                fontWeight: 600,
+                fontSize: '13px',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px'
+              }}
+            >
+              <Plus size={16} /> Add Code
+            </button>
+          )}
         </div>
       )}
 
-      {/* Chapter Dropdown Accordions (hold-press / right-click to delete) */}
+      {/* Chapter Dropdown Accordions */}
       {hasChapters && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
           {[
@@ -820,7 +860,6 @@ export default function SerialListView({
                   group={group}
                   isOpen={isOpen}
                   isFiltering={isFiltering}
-                  subjectColor={subject.color}
                   onToggle={() => toggleChapter(group.isGeneral ? '__general__' : group.name)}
                   onAddCode={() => {
                     if (group.isGeneral) {
@@ -852,20 +891,19 @@ export default function SerialListView({
                           type="button"
                           onClick={() => onAddSnippetInChapter?.(group.name)}
                           style={{
-                            height: '32px',
-                            padding: '0 10px',
+                            height: '36px',
+                            padding: '0 12px',
                             borderRadius: 'var(--radius-s)',
                             background: 'var(--accent)',
-                            color: '#0f0f12',
-                            fontSize: '12px',
+                            color: 'var(--accent-text)',
+                            fontSize: '12.5px',
                             fontWeight: 600,
                             display: 'inline-flex',
                             alignItems: 'center',
                             gap: '4px'
                           }}
                         >
-                          <Plus size={13} />
-                          Add Code
+                          <Plus size={14} /> Add Code
                         </button>
                       </div>
                     ) : (
@@ -875,13 +913,11 @@ export default function SerialListView({
                           item={item}
                           index={idx}
                           listLength={group.items.length}
-                          subjectColor={subject.color}
-                          isCopied={copiedId === item.id}
+                          isReorderMode={isReorderMode}
                           chapterScope={group.isGeneral ? '' : group.name}
                           sortAsc={sortAsc}
                           onSelect={onSelectSnippet}
                           onToggleStar={handleToggleStar}
-                          onQuickCopy={handleQuickCopy}
                           onMoveSnippet={onMoveSnippet}
                           onOpenContextMenu={openSnippetMenu}
                         />
@@ -913,7 +949,7 @@ export default function SerialListView({
         </div>
       )}
 
-      {/* Flat compact title-only list (hold-press / right-click to delete) */}
+      {/* Flat list (when subject has no chapters yet) */}
       {!hasChapters && sortedSnippets.length > 0 && (
         <div
           style={{
@@ -931,17 +967,180 @@ export default function SerialListView({
               item={item}
               index={index}
               listLength={sortedSnippets.length}
-              subjectColor={subject.color}
-              isCopied={copiedId === item.id}
+              isReorderMode={isReorderMode}
               chapterScope={null}
               sortAsc={sortAsc}
               onSelect={onSelectSnippet}
               onToggleStar={handleToggleStar}
-              onQuickCopy={handleQuickCopy}
               onMoveSnippet={onMoveSnippet}
               onOpenContextMenu={openSnippetMenu}
             />
           ))}
+        </div>
+      )}
+
+      {/* Filter Bottom Sheet / Dialog */}
+      {isFilterOpen && (
+        <div
+          className="filter-sheet-backdrop modal-overlay"
+          onClick={() => setIsFilterOpen(false)}
+        >
+          <div className="filter-sheet-card" onClick={(e) => e.stopPropagation()}>
+            <div className="rs-grab-handle" />
+            <div className="rs-header">
+              <span className="rs-title">Filter & Sort</span>
+              <button
+                type="button"
+                className="rs-close-btn"
+                aria-label="Close filters"
+                onClick={() => setIsFilterOpen(false)}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="rs-body">
+              <div className="rs-section">
+                <span className="rs-label">Quick Filter</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStarredOnly((v) => !v);
+                    setIsReorderMode(false);
+                  }}
+                  style={{
+                    minHeight: '46px',
+                    padding: '0 14px',
+                    borderRadius: '10px',
+                    background: starredOnly ? 'rgba(255, 181, 46, 0.14)' : 'var(--bg-raised)',
+                    border: `1px solid ${starredOnly ? 'var(--bookmark)' : 'var(--border)'}`,
+                    color: starredOnly ? 'var(--bookmark)' : 'var(--text-primary)',
+                    fontSize: '13.5px',
+                    fontWeight: 500,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between'
+                  }}
+                >
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                    <Star size={15} fill={starredOnly ? '#FFB52E' : 'none'} />
+                    Starred (Exam List)
+                  </span>
+                  <span style={{ fontFamily: 'var(--font-mono)', fontSize: '12px' }}>{starredCount}</span>
+                </button>
+              </div>
+
+              <div className="rs-section">
+                <span className="rs-label">Sort Order</span>
+                <div className="rs-option-grid">
+                  <button
+                    type="button"
+                    className={`rs-option-btn${sortAsc ? ' is-active' : ''}`}
+                    onClick={() => setSortAsc(true)}
+                  >
+                    Serial 1 → N
+                  </button>
+                  <button
+                    type="button"
+                    className={`rs-option-btn${!sortAsc ? ' is-active' : ''}`}
+                    onClick={() => setSortAsc(false)}
+                  >
+                    Serial N → 1
+                  </button>
+                </div>
+              </div>
+
+              {allTags.length > 0 && (
+                <div className="rs-section">
+                  <span className="rs-label">Topic Tags</span>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedTag(null);
+                      }}
+                      style={{
+                        minHeight: '36px',
+                        padding: '0 12px',
+                        borderRadius: '999px',
+                        background: selectedTag === null ? 'var(--accent-dim)' : 'var(--bg-raised)',
+                        border: `1px solid ${selectedTag === null ? 'var(--accent)' : 'var(--border)'}`,
+                        color: selectedTag === null ? 'var(--accent)' : 'var(--text-body)',
+                        fontSize: '12.5px',
+                        fontWeight: 500
+                      }}
+                    >
+                      All topics
+                    </button>
+                    {allTags.map((tag) => {
+                      const active = selectedTag === tag;
+                      return (
+                        <button
+                          key={tag}
+                          type="button"
+                          onClick={() => {
+                            setSelectedTag(active ? null : tag);
+                            setIsReorderMode(false);
+                          }}
+                          style={{
+                            minHeight: '36px',
+                            padding: '0 12px',
+                            borderRadius: '999px',
+                            background: active ? 'var(--accent-dim)' : 'var(--bg-raised)',
+                            border: `1px solid ${active ? 'var(--accent)' : 'var(--border)'}`,
+                            color: active ? 'var(--accent)' : 'var(--text-body)',
+                            fontSize: '12.5px',
+                            fontWeight: 500
+                          }}
+                        >
+                          #{tag}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <div style={{ display: 'flex', gap: '8px', marginTop: '4px' }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStarredOnly(false);
+                    setSelectedTag(null);
+                    setSortAsc(true);
+                  }}
+                  style={{
+                    flex: '0 0 auto',
+                    minHeight: '44px',
+                    padding: '0 16px',
+                    borderRadius: '10px',
+                    background: 'transparent',
+                    border: '1px solid var(--border)',
+                    color: 'var(--text-body)',
+                    fontSize: '13px',
+                    fontWeight: 500
+                  }}
+                >
+                  Reset
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsFilterOpen(false)}
+                  style={{
+                    flex: 1,
+                    minHeight: '44px',
+                    borderRadius: '10px',
+                    background: 'var(--accent)',
+                    color: 'var(--accent-text)',
+                    fontSize: '13.5px',
+                    fontWeight: 600
+                  }}
+                >
+                  Done
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       )}
 

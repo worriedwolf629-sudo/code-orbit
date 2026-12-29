@@ -83,7 +83,7 @@
   width: 100%;
   min-width: 0;
   padding: 12px 14px;
-  padding-bottom: 76px;
+  padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -179,10 +179,32 @@
   right: 0;
   z-index: 60;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   background: var(--bg-base);
   border-top: 1px solid var(--border);
-  padding: 2px 8px calc(2px + env(safe-area-inset-bottom, 0px));
+  padding: 2px 6px calc(2px + env(safe-area-inset-bottom, 0px));
+}
+
+.mobile-fab {
+  position: fixed;
+  right: 16px;
+  bottom: calc(72px + env(safe-area-inset-bottom, 0px));
+  z-index: 65;
+  width: 52px;
+  height: 52px;
+  border-radius: 16px;
+  background: var(--accent);
+  color: var(--accent-text);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+  transition: transform 0.12s ease, background-color 0.12s ease;
+}
+
+.mobile-fab:active {
+  background: var(--accent-pressed);
+  transform: scale(0.95);
 }
 
 .mobile-nav-tab {
@@ -275,13 +297,50 @@
     display: none;
   }
 
-  .mobile-bottom-nav {
+  .mobile-bottom-nav,
+  .mobile-fab {
     display: none;
   }
 
   .graph-container {
     height: calc(100dvh - 180px);
     min-height: 480px;
+  }
+}
+
+/* Filter Bottom Sheet (mobile) / Popover Dialog (desktop) */
+.filter-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  background: rgba(0, 0, 0, 0.62);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.filter-sheet-card {
+  width: 100%;
+  max-width: 460px;
+  max-height: 82dvh;
+  background: var(--bg-surface);
+  border-top: 1px solid var(--border);
+  border-radius: 18px 18px 0 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+@media (min-width: 641px) {
+  .filter-sheet-backdrop {
+    align-items: center;
+    padding: 20px;
+  }
+
+  .filter-sheet-card {
+    border: 1px solid var(--border);
+    border-radius: 16px;
   }
 }
 

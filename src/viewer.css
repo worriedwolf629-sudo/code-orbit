@@ -663,10 +663,10 @@
 
 .cv-recall-score-row {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
   width: 100%;
-  max-width: 340px;
+  max-width: 360px;
   margin-top: 10px;
 }
 
@@ -686,15 +686,21 @@
 }
 
 .cv-score-btn.is-knew.is-selected {
-  background: rgba(152, 195, 121, 0.18);
-  border-color: #98C379;
-  color: #98C379;
+  background: rgba(217, 255, 128, 0.14);
+  border-color: #D9FF80;
+  color: #D9FF80;
+}
+
+.cv-score-btn.is-partial.is-selected {
+  background: rgba(245, 185, 66, 0.16);
+  border-color: #F5B942;
+  color: #F5B942;
 }
 
 .cv-score-btn.is-missed.is-selected {
-  background: rgba(224, 108, 117, 0.18);
-  border-color: #E06C75;
-  color: #E06C75;
+  background: rgba(255, 107, 107, 0.16);
+  border-color: #FF6B6B;
+  color: #FF6B6B;
 }
 
 /* Edit body & delete confirm */

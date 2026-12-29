@@ -1,35 +1,41 @@
 :root {
   color-scheme: dark;
-  --font-sans: 'Outfit', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-sans: 'Geist Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
 
-  --bg-base: #0f0f12;
-  --bg-surface: #16161a;
-  --bg-raised: #1f1f25;
-  --border: #25252c;
-  --border-focus: #383842;
+  /* Unified CodeOrbit Charcoal & Lime Design System */
+  --bg-base: #0D0E12;
+  --bg-surface: #191B20;
+  --bg-raised: #202227;
+  --border: #292B30;
+  --border-focus: #3A3D45;
 
-  --text-primary: #ececf1;
-  --text-body: #a6a6b2;
-  --text-dim: #737380;
+  --text-primary: #F5F3ED;
+  --text-body: #9A9A9F;
+  --text-dim: #797D86;
 
-  --accent: #2dd4bf;
-  --accent-dim: rgba(45, 212, 191, 0.12);
-  --danger: #e55353;
-  --danger-dim: rgba(229, 83, 83, 0.12);
+  --accent: #D9FF80;
+  --accent-pressed: #C5EB6B;
+  --accent-text: #101109;
+  --accent-dim: rgba(217, 255, 128, 0.12);
+  --warning: #F5B942;
+  --warning-dim: rgba(245, 185, 66, 0.14);
+  --danger: #FF6B6B;
+  --danger-dim: rgba(255, 107, 107, 0.12);
+  --bookmark: #FFB52E;
 
   /* Custom CodeOrbit code theme tokens (ChatGPT + One Dark Pro + GitHub Dark) */
-  --code-bg: #0D1117;
-  --code-header: #161B22;
+  --code-bg: #0D0E12;
+  --code-header: #191B20;
   --code-fg: #EDEDED;
-  --code-border: #30363D;
-  --code-line-num: #6E7681;
+  --code-border: #292B30;
+  --code-line-num: #797D86;
   --code-selection: #264F78;
   --editor-font-size: 12px;
 
-  --radius-s: 6px;
-  --radius-m: 8px;
-  --radius-l: 12px;
+  --radius-s: 8px;
+  --radius-m: 10px;
+  --radius-l: 14px;
 }
 
 @media (max-width: 640px) {
@@ -85,8 +91,8 @@ select {
 }
 
 select option {
-  background-color: #16161a;
-  color: #ececf1;
+  background-color: #191B20;
+  color: #F5F3ED;
 }
 
 a, button, [role="button"], summary, select, label[for],

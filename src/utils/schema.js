@@ -36,7 +36,9 @@ export const SnippetZodSchema = z.object({
   last_reviewed: z.string().nullable().default(null),
   recall_score: z.string().nullable().default(null),
   review_count: z.number().int().default(0),
+  partial_count: z.number().int().default(0),
   missed_count: z.number().int().default(0),
+  total_attempts: z.number().int().default(0),
   created_at: z.string().default(() => new Date().toISOString()),
   updated_at: z.string().default(() => new Date().toISOString()),
   deleted_at: z.string().nullable().default(null),
@@ -125,7 +127,9 @@ export function validateOrRepairSnippet(raw, defaultSubjectId = 'sub-dsa') {
     last_reviewed: raw.last_reviewed || null,
     recall_score: raw.recall_score || null,
     review_count: typeof raw.review_count === 'number' ? raw.review_count : 0,
+    partial_count: typeof raw.partial_count === 'number' ? raw.partial_count : 0,
     missed_count: typeof raw.missed_count === 'number' ? raw.missed_count : 0,
+    total_attempts: typeof raw.total_attempts === 'number' ? raw.total_attempts : 0,
     created_at: raw.created_at || (raw.createdAt ? `${raw.createdAt}T00:00:00.000Z` : new Date().toISOString()),
     updated_at: raw.updated_at || new Date().toISOString(),
     deleted_at: raw.deleted_at || null,
@@ -152,7 +156,9 @@ export function validateOrRepairSnippet(raw, defaultSubjectId = 'sub-dsa') {
     last_reviewed: null,
     recall_score: null,
     review_count: 0,
+    partial_count: 0,
     missed_count: 0,
+    total_attempts: 0,
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
     deleted_at: null,
@@ -182,7 +188,11 @@ export function migrateSnippetSchema(snippet) {
     item.last_reviewed = item.last_reviewed || null;
     item.recall_score = item.recall_score || null;
     item.review_count = item.review_count || 0;
+    item.partial_count = item.partial_count || 0;
     item.missed_count = item.missed_count || 0;
+    item.total_attempts =
+      item.total_attempts ||
+      item.review_count + item.partial_count + item.missed_count;
   }
 
   return item;

@@ -1,680 +1,830 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
-  Eye,
-  CheckCircle2,
-  XCircle,
+  Shuffle,
   Star,
-  Clock,
-  HardDrive,
-  AlertTriangle,
   RotateCcw,
-  BookOpen,
-  Filter,
+  FolderOpen,
+  Eye,
+  ArrowLeft,
+  AlertTriangle,
   FileText,
   Printer,
-  MessageSquare
+  MessageSquare,
+  Lightbulb,
+  CheckCircle2,
+  XCircle,
+  MinusCircle
 } from 'lucide-react';
 import { downloadSubjectMarkdown, openPrintRevisionSheet } from '../utils/exportService';
 import { CHATGPT_ACTIONS, openInChatGpt } from '../utils/chatgptLink';
+import { applyRecallResult, computeDashboardStats } from '../utils/recallStats';
 import CodeBlock from './CodeBlock';
+import DarkSelect from './DarkSelect';
+
+function shuffleArray(list) {
+  const arr = [...list];
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
 
 export default function RevisionView({
   subject,
   snippets,
+  allSubjects = [],
+  allSnippets = [],
   onUpdateSnippet,
   onSelectSnippet,
   onShowToast
 }) {
-  const [filterMode, setFilterMode] = useState('all'); // 'all' | 'starred' | 'practice'
-  const [selectedTag, setSelectedTag] = useState(null);
-  const [revealedIds, setRevealedIds] = useState({});
-  const [sortByPriority, setSortByPriority] = useState(true);
+  const [scope, setScope] = useState('subject'); // 'subject' | 'all'
+  const [selectedChapter, setSelectedChapter] = useState('');
+  const [session, setSession] = useState(null); // { modeLabel, ids, index, results: { knew, partial, missed } }
+  const [isRevealed, setIsRevealed] = useState(false);
+  const [showHint, setShowHint] = useState(false);
 
-  // Extract all unique tags
-  const allTags = Array.from(
-    new Set(
-      snippets.flatMap((s) => (Array.isArray(s.tags) ? s.tags : []))
-    )
-  ).filter(Boolean);
+  const pool = useMemo(() => {
+    return scope === 'all' ? allSnippets : snippets;
+  }, [scope, allSnippets, snippets]);
 
-  // Filter snippets
-  const filtered = snippets.filter((s) => {
-    if (filterMode === 'starred' && !s.is_starred) return false;
-    if (filterMode === 'practice') {
-      const isMissed = s.recall_score === 'missed' || (s.missed_count || 0) > 0;
-      const isUnreviewed = !s.last_reviewed;
-      if (!isMissed && !isUnreviewed) return false;
+  const stats = useMemo(() => computeDashboardStats(pool), [pool]);
+
+  const availableChapters = useMemo(() => {
+    const subs = scope === 'all' ? allSubjects : [subject];
+    const fromSubs = subs.flatMap((s) => (Array.isArray(s?.chapters) ? s.chapters : []));
+    const fromSnips = pool.map((s) => (s.chapter || '').trim()).filter(Boolean);
+    const seen = new Set();
+    const out = [];
+    for (const c of [...fromSubs, ...fromSnips]) {
+      const t = String(c || '').trim();
+      if (!t) continue;
+      const k = t.toLowerCase();
+      if (seen.has(k)) continue;
+      seen.add(k);
+      out.push(t);
     }
-    if (selectedTag && (!Array.isArray(s.tags) || !s.tags.includes(selectedTag))) {
-      return false;
-    }
-    return true;
-  });
+    return out;
+  }, [scope, allSubjects, subject, pool]);
 
-  // Sort: Priority (missed first, then unreviewed, then knew) or Serial #
-  const sorted = [...filtered].sort((a, b) => {
-    if (sortByPriority) {
-      const getPriority = (item) => {
-        if (item.recall_score === 'missed') return 30 + (item.missed_count || 0);
-        if (!item.last_reviewed) return 20;
-        return 10;
+  const starredPool = useMemo(() => pool.filter((s) => s.is_starred), [pool]);
+  const weakPool = useMemo(
+    () =>
+      pool
+        .filter((s) => s.recall_score === 'missed' || s.recall_score === 'partial' || !s.last_reviewed)
+        .sort((a, b) => {
+          const rank = (x) =>
+            x.recall_score === 'missed' ? 3 : x.recall_score === 'partial' ? 2 : 1;
+          return rank(b) - rank(a);
+        }),
+    [pool]
+  );
+
+  const startSession = (modeLabel, items) => {
+    if (!items || items.length === 0) {
+      onShowToast('No snippets available for this mode yet');
+      return;
+    }
+    setSession({
+      modeLabel,
+      ids: items.map((i) => i.id),
+      index: 0,
+      results: { knew: 0, partial: 0, missed: 0 },
+      missedIds: []
+    });
+    setIsRevealed(false);
+    setShowHint(false);
+  };
+
+  const handleGrade = (snippet, result) => {
+    const updated = applyRecallResult(snippet, result);
+    onUpdateSnippet(updated);
+
+    setSession((prev) => {
+      if (!prev) return null;
+      const nextResults = {
+        ...prev.results,
+        [result]: (prev.results[result] || 0) + 1
       };
-      const diff = getPriority(b) - getPriority(a);
-      if (diff !== 0) return diff;
-    }
-    return (a.serialNumber || 0) - (b.serialNumber || 0);
-  });
-
-  const toggleReveal = (id) => {
-    setRevealedIds((prev) => ({
-      ...prev,
-      [id]: !prev[id]
-    }));
+      const nextMissed =
+        result === 'knew' ? prev.missedIds : [...prev.missedIds, snippet.id];
+      return {
+        ...prev,
+        index: prev.index + 1,
+        results: nextResults,
+        missedIds: nextMissed
+      };
+    });
+    setIsRevealed(false);
+    setShowHint(false);
   };
 
-  const handleToggleStar = (e, snippet) => {
-    e.stopPropagation();
-    const updated = {
-      ...snippet,
-      is_starred: !snippet.is_starred,
-      updated_at: new Date().toISOString()
-    };
-    onUpdateSnippet(updated);
-    onShowToast(updated.is_starred ? 'Added to Exam List ⭐' : 'Removed from Exam List');
-  };
+  const subjectMap = useMemo(() => {
+    const map = {};
+    for (const s of allSubjects) map[s.id] = s;
+    if (subject?.id) map[subject.id] = subject;
+    return map;
+  }, [allSubjects, subject]);
 
-  const handleRecallResult = (snippet, result) => {
-    const isKnew = result === 'knew';
-    const updated = {
-      ...snippet,
-      recall_score: isKnew ? 'knew' : 'missed',
-      review_count: isKnew ? (snippet.review_count || 0) + 1 : (snippet.review_count || 0),
-      missed_count: !isKnew ? (snippet.missed_count || 0) + 1 : (snippet.missed_count || 0),
-      last_reviewed: new Date().toISOString(),
-      updated_at: new Date().toISOString()
-    };
-    onUpdateSnippet(updated);
-    onShowToast(isKnew ? 'Great job! Marked as Known ✅' : 'Marked for Practice 🚨');
-  };
+  // ---------------------------------------------------------------------------
+  // ACTIVE 1-AT-A-TIME RECALL SESSION
+  // ---------------------------------------------------------------------------
+  if (session) {
+    const total = session.ids.length;
+    const isComplete = session.index >= total;
 
-  const formatLastReviewed = (iso) => {
-    if (!iso) return 'Not reviewed yet';
-    try {
-      const diffMs = Date.now() - new Date(iso).getTime();
-      const diffMins = Math.floor(diffMs / (1000 * 60));
-      if (diffMins < 1) return 'Just now';
-      if (diffMins < 60) return `${diffMins}m ago`;
-      const diffHours = Math.floor(diffMins / 60);
-      if (diffHours < 24) return `${diffHours}h ago`;
-      const diffDays = Math.floor(diffHours / 24);
-      return `${diffDays}d ago`;
-    } catch {
-      return 'Recently';
-    }
-  };
+    if (isComplete) {
+      const doneTotal =
+        session.results.knew + session.results.partial + session.results.missed;
+      const sessionAccuracy =
+        doneTotal > 0
+          ? Math.round(
+              ((session.results.knew + session.results.partial * 0.5) / doneTotal) * 100
+            )
+          : 0;
+      const retryItems = allSnippets.filter((s) => session.missedIds.includes(s.id));
 
-  const starredCount = snippets.filter((s) => s.is_starred).length;
-  const practiceCount = snippets.filter(
-    (s) => s.recall_score === 'missed' || (s.missed_count || 0) > 0 || !s.last_reviewed
-  ).length;
-
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-      {/* Top Banner / Mode Controls */}
-      <div
-        style={{
-          background: 'var(--bg-surface)',
-          borderRadius: 'var(--radius-l)',
-          border: '1px solid var(--border)',
-          padding: '12px 14px',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: '10px'
-        }}
-      >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <div
-              style={{
-                width: '32px',
-                height: '32px',
-                borderRadius: 'var(--radius-m)',
-                background: 'rgba(45, 212, 191, 0.12)',
-                color: 'var(--accent)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center'
-              }}
-            >
-              <BookOpen size={16} />
+      return (
+        <div
+          style={{
+            background: 'var(--bg-surface)',
+            border: '1px solid var(--border)',
+            borderRadius: 'var(--radius-l)',
+            padding: '28px 20px',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            textAlign: 'center',
+            gap: '18px'
+          }}
+        >
+          <div>
+            <div style={{ fontSize: '12px', color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '0.05em', fontWeight: 600 }}>
+              Session Complete · {session.modeLabel}
             </div>
-            <div>
-              <h3 style={{ margin: 0, fontSize: '14px', fontWeight: 700, color: 'var(--text-primary)' }}>
-                Active Recall Mode
-              </h3>
-              <p style={{ margin: '2px 0 0', fontSize: '11px', color: 'var(--text-dim)' }}>
-                Hide code, recall from memory, then verify & track recall score.
-              </p>
+            <div style={{ fontSize: '42px', fontWeight: 700, color: 'var(--accent)', lineHeight: 1.15, marginTop: '6px' }}>
+              {sessionAccuracy}%
+            </div>
+            <div style={{ fontSize: '13px', color: 'var(--text-body)' }}>
+              Recall score across {doneTotal} {doneTotal === 1 ? 'program' : 'programs'}
             </div>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-            <button
-              onClick={() => {
-                const filename = downloadSubjectMarkdown(subject, filtered);
-                onShowToast(`Exported ${filename}`);
-              }}
-              title="Download Markdown for Obsidian/Notion"
-              style={{
-                padding: '6px 10px',
-                borderRadius: 'var(--radius-m)',
-                background: 'var(--bg-raised)',
-                border: '1px solid var(--border)',
-                color: 'var(--text-body)',
-                fontSize: '11px',
-                fontWeight: 600,
-                display: 'flex',
-                alignItems: 'center',
-                gap: '4px',
-                cursor: 'pointer'
-              }}
-            >
-              <FileText size={12} />
-              <span>Export .md</span>
-            </button>
-
-            <button
-              onClick={() => {
-                openPrintRevisionSheet(subject, filtered);
-                onShowToast('Cheat sheet opened for printing');
-              }}
-              title="Printable Exam Revision Sheet"
-              style={{
-                padding: '6px 10px',
-                borderRadius: 'var(--radius-m)',
-                background: 'rgba(56, 189, 248, 0.12)',
-                border: '1px solid rgba(56, 189, 248, 0.3)',
-                color: '#38bdf8',
-                fontSize: '11px',
-                fontWeight: 600,
-                display: 'flex',
-                alignItems: 'center',
-                gap: '4px',
-                cursor: 'pointer'
-              }}
-            >
-              <Printer size={12} />
-              <span>Print Sheet</span>
-            </button>
-
-            <button
-              onClick={() => setSortByPriority(!sortByPriority)}
-              style={{
-                padding: '6px 10px',
-                borderRadius: 'var(--radius-m)',
-                background: sortByPriority ? 'var(--bg-raised)' : 'transparent',
-                border: '1px solid var(--border)',
-                color: 'var(--text-body)',
-                fontSize: '11px',
-                fontWeight: 600,
-                display: 'flex',
-                alignItems: 'center',
-                gap: '5px',
-                cursor: 'pointer'
-              }}
-            >
-              <RotateCcw size={12} />
-              {sortByPriority ? 'Priority: Missed' : 'Serial #'}
-            </button>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px', width: '100%', maxWidth: '360px' }}>
+            <div style={{ background: 'var(--bg-base)', border: '1px solid var(--border)', borderRadius: '10px', padding: '12px 8px' }}>
+              <div style={{ fontSize: '20px', fontWeight: 700, color: 'var(--accent)' }}>{session.results.knew}</div>
+              <div style={{ fontSize: '11.5px', color: 'var(--text-dim)' }}>Remembered</div>
+            </div>
+            <div style={{ background: 'var(--bg-base)', border: '1px solid var(--border)', borderRadius: '10px', padding: '12px 8px' }}>
+              <div style={{ fontSize: '20px', fontWeight: 700, color: 'var(--warning)' }}>{session.results.partial}</div>
+              <div style={{ fontSize: '11.5px', color: 'var(--text-dim)' }}>Partial</div>
+            </div>
+            <div style={{ background: 'var(--bg-base)', border: '1px solid var(--border)', borderRadius: '10px', padding: '12px 8px' }}>
+              <div style={{ fontSize: '20px', fontWeight: 700, color: 'var(--danger)' }}>{session.results.missed}</div>
+              <div style={{ fontSize: '11.5px', color: 'var(--text-dim)' }}>Forgot</div>
+            </div>
           </div>
-        </div>
 
-        {/* Filter Pills */}
-        <div style={{ display: 'flex', gap: '6px', overflowX: 'auto', paddingBottom: '2px' }}>
-          <button
-            onClick={() => setFilterMode('all')}
-            style={{
-              padding: '6px 12px',
-              borderRadius: 'var(--radius-s)',
-              background: filterMode === 'all' ? 'var(--accent)' : 'var(--bg-raised)',
-              color: filterMode === 'all' ? '#111113' : 'var(--text-body)',
-              border: 'none',
-              fontSize: '12px',
-              fontWeight: 600,
-              minHeight: '34px',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '5px',
-              whiteSpace: 'nowrap'
-            }}
-          >
-            All ({snippets.length})
-          </button>
-
-          <button
-            onClick={() => setFilterMode('starred')}
-            style={{
-              padding: '6px 12px',
-              borderRadius: 'var(--radius-s)',
-              background: filterMode === 'starred' ? '#f59e0b' : 'var(--bg-raised)',
-              color: filterMode === 'starred' ? '#111113' : 'var(--text-body)',
-              border: 'none',
-              fontSize: '12px',
-              fontWeight: 600,
-              minHeight: '34px',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '5px',
-              whiteSpace: 'nowrap'
-            }}
-          >
-            <Star size={13} fill={filterMode === 'starred' ? '#111113' : 'currentColor'} />
-            Exam List ({starredCount})
-          </button>
-
-          <button
-            onClick={() => setFilterMode('practice')}
-            style={{
-              padding: '6px 12px',
-              borderRadius: 'var(--radius-s)',
-              background: filterMode === 'practice' ? 'var(--danger)' : 'var(--bg-raised)',
-              color: filterMode === 'practice' ? '#ffffff' : 'var(--text-body)',
-              border: 'none',
-              fontSize: '12px',
-              fontWeight: 600,
-              minHeight: '34px',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '5px',
-              whiteSpace: 'nowrap'
-            }}
-          >
-            <AlertTriangle size={13} />
-            Needs Practice ({practiceCount})
-          </button>
-        </div>
-
-        {/* Tag Filters */}
-        {allTags.length > 0 && (
-          <div style={{ display: 'flex', gap: '5px', overflowX: 'auto', alignItems: 'center' }}>
-            <span style={{ fontSize: '11px', color: 'var(--text-dim)', display: 'flex', alignItems: 'center', gap: '3px' }}>
-              <Filter size={10} /> Tag:
-            </span>
-            <button
-              onClick={() => setSelectedTag(null)}
-              style={{
-                padding: '3px 8px',
-                borderRadius: '12px',
-                background: selectedTag === null ? 'var(--accent-dim)' : 'transparent',
-                border: selectedTag === null ? '1px solid var(--accent)' : '1px solid var(--border)',
-                color: selectedTag === null ? 'var(--accent)' : 'var(--text-dim)',
-                fontSize: '11px',
-                fontWeight: 500,
-                whiteSpace: 'nowrap'
-              }}
-            >
-              any
-            </button>
-            {allTags.map((tag) => (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', width: '100%', maxWidth: '320px' }}>
+            {retryItems.length > 0 && (
               <button
-                key={tag}
-                onClick={() => setSelectedTag(selectedTag === tag ? null : tag)}
+                type="button"
+                onClick={() => startSession('Weak Retry', retryItems)}
                 style={{
-                  padding: '3px 8px',
+                  minHeight: '46px',
                   borderRadius: '12px',
-                  background: selectedTag === tag ? 'var(--accent-dim)' : 'transparent',
-                  border: selectedTag === tag ? '1px solid var(--accent)' : '1px solid var(--border)',
-                  color: selectedTag === tag ? 'var(--accent)' : 'var(--text-dim)',
-                  fontSize: '11px',
-                  fontWeight: 500,
-                  whiteSpace: 'nowrap'
+                  background: 'var(--accent)',
+                  color: 'var(--accent-text)',
+                  fontSize: '14px',
+                  fontWeight: 600
                 }}
               >
-                #{tag}
+                Practice Missed Again ({retryItems.length})
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setSession(null)}
+              style={{
+                minHeight: '44px',
+                borderRadius: '12px',
+                background: 'var(--bg-raised)',
+                border: '1px solid var(--border)',
+                color: 'var(--text-primary)',
+                fontSize: '13.5px',
+                fontWeight: 500
+              }}
+            >
+              Back to Revision Dashboard
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    const currentId = session.ids[session.index];
+    const currentItem =
+      allSnippets.find((s) => s.id === currentId) ||
+      snippets.find((s) => s.id === currentId);
+
+    if (!currentItem) {
+      return (
+        <button
+          type="button"
+          onClick={() => setSession(null)}
+          style={{
+            minHeight: '44px',
+            borderRadius: '10px',
+            background: 'var(--bg-surface)',
+            border: '1px solid var(--border)',
+            color: 'var(--text-primary)'
+          }}
+        >
+          Back to Revision Dashboard
+        </button>
+      );
+    }
+
+    const itemSub = subjectMap[currentItem.subjectId] || subject;
+    const progressPct = Math.round(((session.index + 1) / total) * 100);
+
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+        {/* Session progress bar */}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
+          <button
+            type="button"
+            onClick={() => setSession(null)}
+            style={{
+              minHeight: '40px',
+              padding: '0 10px 0 6px',
+              borderRadius: '10px',
+              background: 'transparent',
+              color: 'var(--text-body)',
+              fontSize: '13.5px',
+              fontWeight: 500,
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '5px'
+            }}
+          >
+            <ArrowLeft size={16} />
+            <span>{session.modeLabel}</span>
+          </button>
+
+          <span style={{ fontFamily: 'var(--font-mono)', fontSize: '12.5px', color: 'var(--text-body)' }}>
+            {session.index + 1} / {total}
+          </span>
+        </div>
+
+        <div style={{ width: '100%', height: '4px', background: 'var(--bg-surface)', borderRadius: '999px', overflow: 'hidden' }}>
+          <div style={{ width: `${progressPct}%`, height: '100%', background: 'var(--accent)', transition: 'width 200ms ease' }} />
+        </div>
+
+        {/* Active recall card */}
+        <div
+          style={{
+            background: 'var(--bg-surface)',
+            border: '1px solid var(--border)',
+            borderRadius: 'var(--radius-l)',
+            padding: '18px 16px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '14px'
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+            <span style={{ fontSize: '12px', color: 'var(--text-dim)', fontFamily: 'var(--font-mono)' }}>
+              {itemSub?.name || 'Vault'}
+              {currentItem.chapter ? ` · ${currentItem.chapter}` : ''} · #
+              {String(currentItem.serialNumber || 1).padStart(2, '0')}
+            </span>
+            {currentItem.is_starred && <Star size={14} color="#FFB52E" fill="#FFB52E" />}
+          </div>
+
+          <h3
+            onClick={() => onSelectSnippet(currentItem)}
+            style={{
+              margin: 0,
+              fontSize: '20px',
+              fontWeight: 700,
+              letterSpacing: '-0.02em',
+              lineHeight: 1.3,
+              color: 'var(--text-primary)',
+              cursor: 'pointer'
+            }}
+          >
+            {currentItem.title}
+          </h3>
+
+          {/* Optional hint toggle so notes/complexity don't spoil recall */}
+          {(currentItem.notes || currentItem.time_complexity || currentItem.space_complexity) && (
+            <div>
+              {showHint ? (
+                <div
+                  style={{
+                    background: 'var(--bg-base)',
+                    border: '1px solid var(--border)',
+                    borderLeft: '2px solid var(--accent)',
+                    borderRadius: '10px',
+                    padding: '10px 12px',
+                    fontSize: '13px',
+                    color: 'var(--text-body)',
+                    lineHeight: 1.5
+                  }}
+                >
+                  {(currentItem.time_complexity || currentItem.space_complexity) && (
+                    <div style={{ fontFamily: 'var(--font-mono)', fontSize: '11.5px', color: 'var(--accent)', marginBottom: currentItem.notes ? '4px' : 0 }}>
+                      {currentItem.time_complexity ? `Time ${currentItem.time_complexity}` : ''}
+                      {currentItem.time_complexity && currentItem.space_complexity ? ' · ' : ''}
+                      {currentItem.space_complexity ? `Space ${currentItem.space_complexity}` : ''}
+                    </div>
+                  )}
+                  {currentItem.notes && <div>{currentItem.notes}</div>}
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setShowHint(true)}
+                  style={{
+                    minHeight: '36px',
+                    padding: '0 12px',
+                    borderRadius: '8px',
+                    background: 'var(--bg-base)',
+                    border: '1px solid var(--border)',
+                    color: 'var(--text-body)',
+                    fontSize: '12.5px',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px'
+                  }}
+                >
+                  <Lightbulb size={13} color="var(--warning)" />
+                  Show hint
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Reveal button OR Full Code */}
+          {!isRevealed ? (
+            <button
+              type="button"
+              onClick={() => setIsRevealed(true)}
+              style={{
+                width: '100%',
+                minHeight: '52px',
+                borderRadius: '12px',
+                background: 'var(--accent)',
+                color: 'var(--accent-text)',
+                fontSize: '14.5px',
+                fontWeight: 600,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '8px',
+                marginTop: '4px'
+              }}
+            >
+              <Eye size={18} />
+              Reveal Code
+            </button>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <CodeBlock
+                code={currentItem.code || ''}
+                language={currentItem.language || 'java'}
+                title={currentItem.title}
+                onShowToast={onShowToast}
+                isHidden={false}
+                onToggleHidden={() => setIsRevealed(false)}
+              />
+
+              {currentItem.common_mistake && (
+                <div
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: '10px',
+                    background: 'var(--danger-dim)',
+                    border: '1px solid rgba(255, 107, 107, 0.28)',
+                    display: 'flex',
+                    alignItems: 'flex-start',
+                    gap: '8px',
+                    fontSize: '12.5px',
+                    color: 'var(--text-primary)'
+                  }}
+                >
+                  <AlertTriangle size={15} color="var(--danger)" style={{ flexShrink: 0, marginTop: '2px' }} />
+                  <div>
+                    <strong style={{ color: 'var(--danger)' }}>Exam Trap: </strong>
+                    {currentItem.common_mistake}
+                  </div>
+                </div>
+              )}
+
+              {/* 3-option recall grading */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px' }}>
+                <button
+                  type="button"
+                  onClick={() => handleGrade(currentItem, 'missed')}
+                  style={{
+                    minHeight: '48px',
+                    borderRadius: '11px',
+                    background: 'rgba(255, 107, 107, 0.14)',
+                    border: '1px solid rgba(255, 107, 107, 0.35)',
+                    color: '#FF6B6B',
+                    fontSize: '13px',
+                    fontWeight: 600,
+                    display: 'inline-flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '2px'
+                  }}
+                >
+                  <XCircle size={15} />
+                  <span>Forgot</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleGrade(currentItem, 'partial')}
+                  style={{
+                    minHeight: '48px',
+                    borderRadius: '11px',
+                    background: 'rgba(245, 185, 66, 0.14)',
+                    border: '1px solid rgba(245, 185, 66, 0.35)',
+                    color: '#F5B942',
+                    fontSize: '13px',
+                    fontWeight: 600,
+                    display: 'inline-flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '2px'
+                  }}
+                >
+                  <MinusCircle size={15} />
+                  <span>Partial</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleGrade(currentItem, 'knew')}
+                  style={{
+                    minHeight: '48px',
+                    borderRadius: '11px',
+                    background: 'var(--accent)',
+                    border: '1px solid var(--accent)',
+                    color: 'var(--accent-text)',
+                    fontSize: '13px',
+                    fontWeight: 600,
+                    display: 'inline-flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '2px'
+                  }}
+                >
+                  <CheckCircle2 size={15} />
+                  <span>Remembered</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* One-tap Ask ChatGPT */}
+          <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '6px', paddingTop: '2px' }}>
+            <span style={{ fontSize: '11.5px', color: 'var(--text-dim)', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+              <MessageSquare size={12} color="var(--accent)" /> Ask ChatGPT:
+            </span>
+            {CHATGPT_ACTIONS.map((action) => (
+              <button
+                key={action.id}
+                type="button"
+                onClick={() => openInChatGpt(currentItem, action.id, onShowToast)}
+                style={{
+                  minHeight: '34px',
+                  padding: '0 11px',
+                  borderRadius: '8px',
+                  background: 'var(--bg-base)',
+                  border: '1px solid var(--border)',
+                  color: 'var(--text-primary)',
+                  fontSize: '12px',
+                  fontWeight: 500
+                }}
+              >
+                {action.shortLabel}
               </button>
             ))}
           </div>
-        )}
+        </div>
       </div>
+    );
+  }
 
-      {/* Empty State */}
-      {sorted.length === 0 && (
-        <div
-          style={{
-            textAlign: 'center',
-            padding: '40px 20px',
-            background: 'var(--bg-surface)',
-            borderRadius: 'var(--radius-l)',
-            border: '1px dashed var(--border-focus)'
-          }}
-        >
-          <BookOpen size={30} style={{ color: 'var(--text-dim)', marginBottom: '8px' }} />
-          <p style={{ fontSize: '15px', color: 'var(--text-primary)', fontWeight: 600, margin: '0 0 6px 0' }}>
-            No snippets match this revision filter
-          </p>
-          <p style={{ fontSize: '13px', color: 'var(--text-body)', margin: 0 }}>
-            {filterMode === 'starred'
-              ? 'Star snippets with the ⭐ button to add them to your Exam Revision list.'
-              : 'Try clearing the tag filter or switching back to "All".'}
+  // ---------------------------------------------------------------------------
+  // REVISION DASHBOARD
+  // ---------------------------------------------------------------------------
+  const chapterItems = selectedChapter
+    ? pool.filter((s) => (s.chapter || '').trim().toLowerCase() === selectedChapter.toLowerCase())
+    : [];
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+      {/* Header & scope toggle */}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' }}>
+        <div>
+          <h2 style={{ margin: 0, fontSize: '22px', fontWeight: 700, letterSpacing: '-0.025em', color: 'var(--text-primary)' }}>
+            Revision
+          </h2>
+          <p style={{ margin: '2px 0 0', fontSize: '13px', color: 'var(--text-body)' }}>
+            Active recall practice — one program at a time.
           </p>
         </div>
-      )}
 
-      {/* Snippet Active Recall Cards */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-        {sorted.map((item) => {
-          const isRevealed = Boolean(revealedIds[item.id]);
-          const isMissed = item.recall_score === 'missed';
-          const isKnew = item.recall_score === 'knew';
-
-          return (
-            <div
-              key={item.id}
+        <div
+          style={{
+            display: 'inline-flex',
+            background: 'var(--bg-surface)',
+            border: '1px solid var(--border)',
+            borderRadius: '10px',
+            padding: '2px'
+          }}
+        >
+          {[
+            { id: 'subject', label: subject?.name || 'Subject' },
+            { id: 'all', label: 'All' }
+          ].map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => {
+                setScope(opt.id);
+                setSelectedChapter('');
+              }}
               style={{
-                background: 'var(--bg-surface)',
-                borderRadius: 'var(--radius-l)',
-                border: isMissed
-                  ? '1px solid rgba(239, 68, 68, 0.4)'
-                  : isKnew
-                  ? '1px solid rgba(34, 197, 94, 0.3)'
-                  : '1px solid var(--border)',
-                padding: '14px',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '12px'
+                height: '32px',
+                padding: '0 12px',
+                borderRadius: '8px',
+                background: scope === opt.id ? 'var(--bg-raised)' : 'transparent',
+                color: scope === opt.id ? 'var(--accent)' : 'var(--text-dim)',
+                fontSize: '12.5px',
+                fontWeight: 600
               }}
             >
-              {/* Header */}
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px' }}>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', marginBottom: '4px' }}>
-                    <span
-                      style={{
-                        fontFamily: 'var(--font-mono)',
-                        fontSize: '11px',
-                        fontWeight: 600,
-                        color: subject.color || 'var(--accent)',
-                        background: `${subject.color || 'var(--accent)'}14`,
-                        padding: '2px 7px',
-                        borderRadius: 'var(--radius-s)'
-                      }}
-                    >
-                      #{item.serialNumber}
-                    </span>
+              {opt.label}
+            </button>
+          ))}
+        </div>
+      </div>
 
-                    {item.time_complexity && (
-                      <span
-                        style={{
-                          fontSize: '11px',
-                          fontFamily: 'var(--font-mono)',
-                          color: '#38bdf8',
-                          background: 'rgba(56, 189, 248, 0.1)',
-                          padding: '2px 6px',
-                          borderRadius: '4px',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '3px'
-                        }}
-                      >
-                        <Clock size={11} /> {item.time_complexity}
-                      </span>
-                    )}
+      {/* Dashboard Stats Grid */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '8px' }}>
+        <div
+          style={{
+            gridColumn: 'span 2',
+            background: 'var(--bg-surface)',
+            border: '1px solid var(--border)',
+            borderRadius: 'var(--radius-l)',
+            padding: '16px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '12px'
+          }}
+        >
+          <div>
+            <div style={{ fontSize: '11.5px', fontWeight: 600, color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+              Recall Accuracy
+            </div>
+            <div style={{ fontSize: '30px', fontWeight: 700, color: 'var(--accent)', lineHeight: 1.15, marginTop: '2px' }}>
+              {stats.accuracy !== null ? `${stats.accuracy}%` : '—'}
+            </div>
+          </div>
+          <div style={{ textAlign: 'right', fontSize: '12.5px', color: 'var(--text-body)' }}>
+            <div><strong style={{ color: 'var(--text-primary)' }}>{stats.total}</strong> total programs</div>
+            <div>{stats.totalAttempts} total attempts</div>
+          </div>
+        </div>
 
-                    {item.space_complexity && (
-                      <span
-                        style={{
-                          fontSize: '11px',
-                          fontFamily: 'var(--font-mono)',
-                          color: '#a78bfa',
-                          background: 'rgba(167, 139, 250, 0.1)',
-                          padding: '2px 6px',
-                          borderRadius: '4px',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '3px'
-                        }}
-                      >
-                        <HardDrive size={11} /> {item.space_complexity}
-                      </span>
-                    )}
+        <div style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-l)', padding: '14px' }}>
+          <div style={{ fontSize: '22px', fontWeight: 700, color: 'var(--accent)' }}>{stats.remembered}</div>
+          <div style={{ fontSize: '12px', color: 'var(--text-body)' }}>Remembered</div>
+        </div>
+        <div style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-l)', padding: '14px' }}>
+          <div style={{ fontSize: '22px', fontWeight: 700, color: 'var(--danger)' }}>{stats.weak}</div>
+          <div style={{ fontSize: '12px', color: 'var(--text-body)' }}>Needs practice</div>
+        </div>
+        <div style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-l)', padding: '14px' }}>
+          <div style={{ fontSize: '22px', fontWeight: 700, color: 'var(--text-primary)' }}>{stats.unreviewed}</div>
+          <div style={{ fontSize: '12px', color: 'var(--text-body)' }}>Unreviewed</div>
+        </div>
+        <div style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-l)', padding: '14px' }}>
+          <div style={{ fontSize: '22px', fontWeight: 700, color: 'var(--bookmark)' }}>{starredPool.length}</div>
+          <div style={{ fontSize: '12px', color: 'var(--text-body)' }}>Bookmarked</div>
+        </div>
+      </div>
 
-                    {Array.isArray(item.tags) && item.tags.map((t) => (
-                      <span
-                        key={t}
-                        style={{
-                          fontSize: '10px',
-                          color: 'var(--text-dim)',
-                          background: 'var(--bg-raised)',
-                          padding: '1px 5px',
-                          borderRadius: '3px'
-                        }}
-                      >
-                        #{t}
-                      </span>
-                    ))}
-                  </div>
-
-                  <h4
-                    onClick={() => onSelectSnippet(item)}
-                    style={{
-                      margin: '0 0 4px 0',
-                      fontSize: '15px',
-                      fontWeight: 600,
-                      color: 'var(--text-primary)',
-                      cursor: 'pointer'
-                    }}
-                  >
-                    {item.title}
-                  </h4>
-
-                  {/* Notes / Explanation shown as hint */}
-                  {item.notes && (
-                    <div
-                      style={{
-                        fontSize: '12px',
-                        color: 'var(--text-body)',
-                        lineHeight: 1.45,
-                        background: 'var(--bg-base)',
-                        padding: '8px 10px',
-                        borderRadius: 'var(--radius-m)',
-                        marginTop: '6px',
-                        borderLeft: `3px solid ${subject.color || 'var(--accent)'}`
-                      }}
-                    >
-                      {item.notes}
-                    </div>
-                  )}
-                </div>
-
-                {/* Star Button */}
-                <button
-                  onClick={(e) => handleToggleStar(e, item)}
-                  title={item.is_starred ? 'Remove from Exam List' : 'Add to Exam List'}
-                  aria-label="Star"
+      {/* 4 Revision Mode Cards */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+        {[
+          {
+            title: 'Random practice',
+            desc: `Shuffle all ${pool.length} programs`,
+            icon: Shuffle,
+            color: 'var(--accent)',
+            disabled: pool.length === 0,
+            onClick: () => startSession('Random', shuffleArray(pool))
+          },
+          {
+            title: 'Exam preparation',
+            desc: `${starredPool.length} bookmarked programs`,
+            icon: Star,
+            color: 'var(--bookmark)',
+            disabled: starredPool.length === 0,
+            onClick: () => startSession('Exam Prep', starredPool)
+          },
+          {
+            title: 'Weak programs',
+            desc: `${weakPool.length} missed, partial, or unreviewed`,
+            icon: RotateCcw,
+            color: 'var(--danger)',
+            disabled: weakPool.length === 0,
+            onClick: () => startSession('Weak Programs', weakPool)
+          }
+        ].map((mode) => {
+          const Icon = mode.icon;
+          return (
+            <button
+              key={mode.title}
+              type="button"
+              disabled={mode.disabled}
+              onClick={mode.onClick}
+              style={{
+                width: '100%',
+                minHeight: '64px',
+                padding: '12px 14px',
+                background: 'var(--bg-surface)',
+                border: '1px solid var(--border)',
+                borderRadius: 'var(--radius-l)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '12px',
+                textAlign: 'left'
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                <div
                   style={{
-                    width: '36px',
-                    height: '36px',
-                    borderRadius: 'var(--radius-m)',
-                    border: '1px solid var(--border)',
-                    background: item.is_starred ? 'rgba(245, 158, 11, 0.15)' : 'transparent',
-                    color: item.is_starred ? '#f59e0b' : 'var(--text-dim)',
-                    display: 'flex',
+                    width: '38px',
+                    height: '38px',
+                    borderRadius: '10px',
+                    background: 'var(--bg-raised)',
+                    color: mode.color,
+                    display: 'inline-flex',
                     alignItems: 'center',
                     justifyContent: 'center',
                     flexShrink: 0
                   }}
                 >
-                  <Star size={16} fill={item.is_starred ? '#f59e0b' : 'none'} />
-                </button>
-              </div>
-
-              {/* Code Reveal Toggle */}
-              {!isRevealed ? (
-                <button
-                  onClick={() => toggleReveal(item.id)}
-                  style={{
-                    width: '100%',
-                    padding: '14px',
-                    borderRadius: 'var(--radius-m)',
-                    background: 'var(--bg-base)',
-                    border: '1px dashed var(--border-focus)',
-                    color: 'var(--text-primary)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '8px',
-                    fontSize: '13px',
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                    minHeight: '48px',
-                    transition: 'border-color 0.15s ease'
-                  }}
-                >
-                  <Eye size={16} style={{ color: 'var(--accent)' }} />
-                  Tap to Reveal Code & Test Recall
-                </button>
-              ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                  {/* Revealed Shiki CodeBlock */}
-                  <CodeBlock
-                    code={item.code || ''}
-                    language={item.language || 'java'}
-                    title={item.title}
-                    onShowToast={onShowToast}
-                    isHidden={false}
-                    onToggleHidden={() => toggleReveal(item.id)}
-                  />
-
-                  {/* Common Mistake Warning */}
-                  {item.common_mistake && (
-                    <div
-                      style={{
-                        padding: '10px 12px',
-                        borderRadius: 'var(--radius-m)',
-                        background: 'rgba(239, 68, 68, 0.08)',
-                        border: '1px solid rgba(239, 68, 68, 0.25)',
-                        display: 'flex',
-                        alignItems: 'flex-start',
-                        gap: '8px'
-                      }}
-                    >
-                      <AlertTriangle size={15} style={{ color: '#ef4444', flexShrink: 0, marginTop: '2px' }} />
-                      <div style={{ fontSize: '12px', color: '#fca5a5', lineHeight: 1.4 }}>
-                        <strong style={{ color: '#ef4444' }}>Common Exam Trap: </strong>
-                        {item.common_mistake}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Active Recall Scoring Check */}
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      flexWrap: 'wrap',
-                      gap: '8px',
-                      padding: '10px 12px',
-                      background: 'var(--bg-base)',
-                      borderRadius: 'var(--radius-m)',
-                      border: '1px solid var(--border)'
-                    }}
-                  >
-                    <div style={{ fontSize: '11px', color: 'var(--text-dim)' }}>
-                      Last test: <strong style={{ color: 'var(--text-body)' }}>{formatLastReviewed(item.last_reviewed)}</strong>
-                      {item.review_count > 0 && ` • Knew: ${item.review_count} / Missed: ${item.missed_count || 0}`}
-                    </div>
-
-                    <div style={{ display: 'flex', gap: '8px' }}>
-                      <button
-                        onClick={() => handleRecallResult(item, 'knew')}
-                        style={{
-                          padding: '7px 14px',
-                          borderRadius: 'var(--radius-m)',
-                          background: isKnew ? '#22c55e' : 'rgba(34, 197, 94, 0.15)',
-                          color: isKnew ? '#111113' : '#4ade80',
-                          border: '1px solid rgba(34, 197, 94, 0.3)',
-                          fontSize: '12px',
-                          fontWeight: 600,
-                          minHeight: '40px',
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '5px'
-                        }}
-                      >
-                        <CheckCircle2 size={15} />
-                        I knew it
-                      </button>
-
-                      <button
-                        onClick={() => handleRecallResult(item, 'missed')}
-                        style={{
-                          padding: '7px 14px',
-                          borderRadius: 'var(--radius-m)',
-                          background: isMissed ? '#ef4444' : 'rgba(239, 68, 68, 0.15)',
-                          color: isMissed ? '#ffffff' : '#f87171',
-                          border: '1px solid rgba(239, 68, 68, 0.3)',
-                          fontSize: '12px',
-                          fontWeight: 600,
-                          minHeight: '40px',
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '5px'
-                        }}
-                      >
-                        <XCircle size={15} />
-                        Missed it
-                      </button>
-                    </div>
-                  </div>
+                  <Icon size={18} />
                 </div>
-              )}
-
-              {/* One-tap Ask ChatGPT helper row */}
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  flexWrap: 'wrap',
-                  gap: '6px',
-                  paddingTop: '2px'
-                }}
-              >
-                <span
-                  style={{
-                    fontSize: '11px',
-                    color: 'var(--text-dim)',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '4px',
-                    marginRight: '2px'
-                  }}
-                >
-                  <MessageSquare size={12} color="#D9FF80" /> Ask ChatGPT:
-                </span>
-                {CHATGPT_ACTIONS.map((action) => (
-                  <button
-                    key={action.id}
-                    type="button"
-                    onClick={() => openInChatGpt(item, action.id, onShowToast)}
-                    style={{
-                      height: '30px',
-                      padding: '0 10px',
-                      borderRadius: '8px',
-                      background: '#191B20',
-                      border: '1px solid #292B30',
-                      color: '#F5F3ED',
-                      fontSize: '11.5px',
-                      fontWeight: 500
-                    }}
-                  >
-                    {action.shortLabel}
-                  </button>
-                ))}
+                <div>
+                  <div style={{ fontSize: '14.5px', fontWeight: 600, color: 'var(--text-primary)' }}>{mode.title}</div>
+                  <div style={{ fontSize: '12px', color: 'var(--text-dim)' }}>{mode.desc}</div>
+                </div>
               </div>
-            </div>
+              <span style={{ fontSize: '12.5px', fontWeight: 600, color: 'var(--accent)' }}>Start</span>
+            </button>
           );
         })}
+
+        {/* Chapter Revision */}
+        <div
+          style={{
+            background: 'var(--bg-surface)',
+            border: '1px solid var(--border)',
+            borderRadius: 'var(--radius-l)',
+            padding: '12px 14px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '10px'
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+            <div
+              style={{
+                width: '38px',
+                height: '38px',
+                borderRadius: '10px',
+                background: 'var(--bg-raised)',
+                color: 'var(--text-primary)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0
+              }}
+            >
+              <FolderOpen size={18} />
+            </div>
+            <div>
+              <div style={{ fontSize: '14.5px', fontWeight: 600, color: 'var(--text-primary)' }}>Chapter revision</div>
+              <div style={{ fontSize: '12px', color: 'var(--text-dim)' }}>
+                {availableChapters.length > 0
+                  ? 'Drill a specific chapter'
+                  : 'Create a chapter in List view first'}
+              </div>
+            </div>
+          </div>
+
+          {availableChapters.length > 0 && (
+            <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <DarkSelect
+                  ariaLabel="Select chapter"
+                  value={selectedChapter || availableChapters[0]}
+                  onChange={(val) => setSelectedChapter(val)}
+                  options={availableChapters.map((ch) => ({ value: ch, label: ch }))}
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const chosen = selectedChapter || availableChapters[0];
+                  const items = pool.filter(
+                    (s) => (s.chapter || '').trim().toLowerCase() === chosen.toLowerCase()
+                  );
+                  startSession(chosen, items);
+                }}
+                style={{
+                  minHeight: '42px',
+                  padding: '0 16px',
+                  borderRadius: '10px',
+                  background: 'var(--accent)',
+                  color: 'var(--accent-text)',
+                  fontSize: '13px',
+                  fontWeight: 600,
+                  flexShrink: 0
+                }}
+              >
+                Start{selectedChapter && chapterItems.length > 0 ? ` (${chapterItems.length})` : ''}
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Subtle Export helpers */}
+      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+        <button
+          type="button"
+          onClick={() => {
+            const filename = downloadSubjectMarkdown(subject, snippets);
+            onShowToast(`Exported ${filename}`);
+          }}
+          style={{
+            flex: 1,
+            minHeight: '42px',
+            padding: '0 12px',
+            borderRadius: '10px',
+            background: 'var(--bg-surface)',
+            border: '1px solid var(--border)',
+            color: 'var(--text-body)',
+            fontSize: '12.5px',
+            fontWeight: 500,
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: '6px'
+          }}
+        >
+          <FileText size={14} /> Export .md
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            openPrintRevisionSheet(subject, snippets);
+            onShowToast('Cheat sheet opened');
+          }}
+          style={{
+            flex: 1,
+            minHeight: '42px',
+            padding: '0 12px',
+            borderRadius: '10px',
+            background: 'var(--bg-surface)',
+            border: '1px solid var(--border)',
+            color: 'var(--text-body)',
+            fontSize: '12.5px',
+            fontWeight: 500,
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: '6px'
+          }}
+        >
+          <Printer size={14} /> Print Sheet
+        </button>
       </div>
     </div>
   );
