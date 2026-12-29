@@ -51,8 +51,8 @@ export default function App() {
   const [syncStatus, setSyncStatus] = useState('offline');
   const [user, setUser] = useState(null);
 
-  // Views: 'list' (Serial Wise List) or 'network' (Obsidian Orb Network Diagram)
-  const [activeView, setActiveView] = useState('network');
+  // Views: 'list' (Serial Wise List), 'network' (Obsidian Orb Network Diagram), or 'revision'
+  const [activeView, setActiveView] = useState('list');
 
   // Modals
   const [selectedSnippet, setSelectedSnippet] = useState(null);

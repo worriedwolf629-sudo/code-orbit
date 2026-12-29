@@ -72,8 +72,8 @@ export default function Navbar({
   const syncBadge = getSyncBadge();
 
   const navItems = [
-    { id: 'network', label: 'Graph', aria: 'Graph view', icon: GitFork },
     { id: 'list', label: 'List', aria: 'List view', icon: List },
+    { id: 'network', label: 'Graph', aria: 'Graph view', icon: GitFork },
     { id: 'revision', label: 'Recall', aria: 'Active recall view', icon: BookOpen }
   ];
 
