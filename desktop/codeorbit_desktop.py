@@ -904,23 +904,6 @@ def run_desktop_window(port, token, server_to_stop=None, adb_bridge=None):
             if not uri:
                 return
             try:
-                parsed = urllib.parse.urlparse(uri)
-                if (
-                    parsed.scheme == "https"
-                    and parsed.hostname in ("chatgpt.com", "www.chatgpt.com")
-                ):
-                    chatgpt_bin = shutil.which("chatgpt")
-                    if chatgpt_bin:
-                        subprocess.Popen(
-                            [chatgpt_bin, uri],
-                            start_new_session=True,
-                            stdout=subprocess.DEVNULL,
-                            stderr=subprocess.DEVNULL,
-                        )
-                        return
-            except Exception:
-                pass
-            try:
                 Gio.AppInfo.launch_default_for_uri(uri, None)
             except Exception:
                 pass
