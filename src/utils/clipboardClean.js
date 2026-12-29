@@ -269,7 +269,7 @@ function convertLatexInner(rawInner) {
       const ca = convertLatexInner(a);
       const cb = convertLatexInner(b);
       const wrapA = /[+\-*/\s]/.test(ca) && !/^\(.*\)$/.test(ca) ? `(${ca})` : ca;
-      const wrapB = /[+\-*/\s]/.test(cb) && !/^\(.*\)$/.test(cb) ? `(${cb})` : cb;
+      const wrapB = (/[+\-*/\s]/.test(cb) || cb.length > 1) && !/^\(.*\)$/.test(cb) ? `(${cb})` : cb;
       return `${wrapA}/${wrapB}`;
     });
     s = replaceTwoArgCommand(s, ['binom'], (n, k) => `C(${convertLatexInner(n)}, ${convertLatexInner(k)})`);
@@ -314,7 +314,7 @@ function convertLatexInner(rawInner) {
 export function normalizeInvisibleChars(text) {
   return String(text || '')
     .replace(/\r\n?/g, '\n')
-    .replace(/[\u200B\u200C\u200D\u2060\uFEFF]/g, '')
+    .replace(/\u200B|\u200C|\u200D|\u2060|\uFEFF/g, '')
     .replace(/[\u00A0\u2007\u2009\u202F]/g, ' ');
 }
 
