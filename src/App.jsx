@@ -415,6 +415,7 @@ export default function App() {
         user={user}
         onManualSync={handleManualSync}
         onOpenSubjectModal={() => setIsSubjectModalOpen(true)}
+        onDeleteSubject={handleDeleteSubject}
         onOpenNewSnippetModal={() => {
           setNewSnippetDefaultChapter('');
           setIsNewSnippetModalOpen(true);

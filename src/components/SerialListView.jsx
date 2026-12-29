@@ -13,6 +13,7 @@ import {
   FolderPlus
 } from 'lucide-react';
 import { copyToClipboard } from '../utils/clipboard';
+import ContextMenu, { useLongPressMenu } from './ContextMenu';
 
 const OPEN_CHAPTERS_KEY = 'codeorbit_open_chapters_v1';
 
@@ -31,6 +32,278 @@ function saveOpenChapters(map) {
   } catch {
     // ignore storage quota errors
   }
+}
+
+function SnippetRow({
+  item,
+  index,
+  listLength,
+  subjectColor,
+  isCopied,
+  chapterScope,
+  sortAsc,
+  onSelect,
+  onToggleStar,
+  onQuickCopy,
+  onMoveSnippet,
+  onOpenContextMenu
+}) {
+  const isLast = index === listLength - 1;
+  const press = useLongPressMenu((pos) => onOpenContextMenu(pos, item));
+
+  return (
+    <div
+      onContextMenu={press.onContextMenu}
+      onTouchStart={press.onTouchStart}
+      onTouchMove={press.onTouchMove}
+      onTouchEnd={press.onTouchEnd}
+      onTouchCancel={press.onTouchCancel}
+      onClick={() => {
+        if (press.consumeLongPressClick()) return;
+        onSelect(item);
+      }}
+      className="serial-card-item"
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: '8px',
+        minHeight: '50px',
+        padding: '10px 10px 10px 12px',
+        borderBottom: isLast ? 'none' : '1px solid var(--border)',
+        cursor: 'pointer',
+        userSelect: 'none',
+        WebkitUserSelect: 'none',
+        WebkitTouchCallout: 'none'
+      }}
+    >
+      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flex: 1, minWidth: 0 }}>
+        <span
+          style={{
+            fontFamily: 'var(--font-mono)',
+            fontSize: '12px',
+            fontWeight: 600,
+            color: subjectColor || 'var(--accent)',
+            flexShrink: 0,
+            width: '22px'
+          }}
+        >
+          {String(item.serialNumber || index + 1).padStart(2, '0')}
+        </span>
+
+        <span
+          style={{
+            fontSize: '14.5px',
+            fontWeight: 500,
+            color: 'var(--text-primary)',
+            lineHeight: 1.35,
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap',
+            minWidth: 0
+          }}
+        >
+          {item.title}
+        </span>
+      </div>
+
+      <div
+        style={{ display: 'flex', alignItems: 'center', gap: '2px', flexShrink: 0 }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <button
+          onClick={(e) => onToggleStar(e, item)}
+          title={item.is_starred ? 'Unstar' : 'Star for exam'}
+          aria-label="Star snippet"
+          style={{
+            width: '30px',
+            height: '30px',
+            borderRadius: 'var(--radius-s)',
+            background: 'transparent',
+            color: item.is_starred ? '#f59e0b' : 'var(--text-dim)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center'
+          }}
+        >
+          <Star size={14} fill={item.is_starred ? '#f59e0b' : 'none'} />
+        </button>
+
+        <button
+          onClick={(e) => onQuickCopy(e, item)}
+          title="Copy code"
+          aria-label={`Copy ${item.title}`}
+          style={{
+            width: '30px',
+            height: '30px',
+            borderRadius: 'var(--radius-s)',
+            background: isCopied ? 'var(--accent-dim)' : 'transparent',
+            color: isCopied ? 'var(--accent)' : 'var(--text-dim)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center'
+          }}
+        >
+          {isCopied ? <Check size={14} /> : <Copy size={14} />}
+        </button>
+
+        <div style={{ display: 'flex', flexDirection: 'column', marginLeft: '2px' }}>
+          <button
+            onClick={() => onMoveSnippet(item.id, sortAsc ? -1 : 1, chapterScope)}
+            aria-label="Move up"
+            title="Move up"
+            disabled={index === 0}
+            style={{
+              width: '22px',
+              height: '16px',
+              background: 'transparent',
+              color: 'var(--text-dim)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center'
+            }}
+          >
+            <ChevronUp size={13} />
+          </button>
+          <button
+            onClick={() => onMoveSnippet(item.id, sortAsc ? 1 : -1, chapterScope)}
+            aria-label="Move down"
+            title="Move down"
+            disabled={index === listLength - 1}
+            style={{
+              width: '22px',
+              height: '16px',
+              background: 'transparent',
+              color: 'var(--text-dim)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center'
+            }}
+          >
+            <ChevronDown size={13} />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ChapterHeader({
+  group,
+  isOpen,
+  isFiltering,
+  subjectColor,
+  onToggle,
+  onAddCode,
+  onOpenContextMenu
+}) {
+  const press = useLongPressMenu((pos) => {
+    if (group.isGeneral) return;
+    onOpenContextMenu(pos, group);
+  });
+
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      aria-expanded={isOpen}
+      onContextMenu={press.onContextMenu}
+      onTouchStart={press.onTouchStart}
+      onTouchMove={press.onTouchMove}
+      onTouchEnd={press.onTouchEnd}
+      onTouchCancel={press.onTouchCancel}
+      onClick={() => {
+        if (press.consumeLongPressClick()) return;
+        onToggle();
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onToggle();
+        }
+      }}
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: '8px',
+        minHeight: '50px',
+        padding: '10px 10px 10px 12px',
+        cursor: 'pointer',
+        background: isOpen ? 'var(--bg-raised)' : 'var(--bg-surface)',
+        borderBottom: isOpen ? '1px solid var(--border)' : 'none',
+        userSelect: 'none',
+        WebkitUserSelect: 'none',
+        WebkitTouchCallout: 'none'
+      }}
+    >
+      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flex: 1, minWidth: 0 }}>
+        {isOpen ? (
+          <ChevronDown size={16} color="var(--text-body)" style={{ flexShrink: 0 }} />
+        ) : (
+          <ChevronRight size={16} color="var(--text-dim)" style={{ flexShrink: 0 }} />
+        )}
+        <span
+          style={{
+            width: '7px',
+            height: '7px',
+            borderRadius: '50%',
+            background: group.isGeneral ? 'var(--text-dim)' : subjectColor || 'var(--accent)',
+            flexShrink: 0
+          }}
+        />
+        <span
+          style={{
+            fontSize: '14.5px',
+            fontWeight: 600,
+            color: 'var(--text-primary)',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap'
+          }}
+        >
+          {group.name}
+        </span>
+        <span
+          style={{
+            fontFamily: 'var(--font-mono)',
+            fontSize: '11.5px',
+            color: 'var(--text-dim)',
+            background: 'var(--bg-base)',
+            border: '1px solid var(--border)',
+            padding: '1px 7px',
+            borderRadius: '999px',
+            flexShrink: 0
+          }}
+        >
+          {isFiltering ? group.items.length : group.totalCount}
+        </span>
+      </div>
+
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          onAddCode();
+        }}
+        title={group.isGeneral ? 'Add code' : `Add code in ${group.name}`}
+        aria-label={group.isGeneral ? 'Add code' : `Add code in ${group.name}`}
+        style={{
+          width: '32px',
+          height: '32px',
+          borderRadius: 'var(--radius-s)',
+          background: 'var(--accent-dim)',
+          color: 'var(--accent)',
+          display: 'inline-flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          flexShrink: 0
+        }}
+      >
+        <Plus size={16} strokeWidth={2.4} />
+      </button>
+    </div>
+  );
 }
 
 export default function SerialListView({
@@ -54,6 +327,7 @@ export default function SerialListView({
   const [showAddChapter, setShowAddChapter] = useState(false);
   const [newChapterName, setNewChapterName] = useState('');
   const [openChapters, setOpenChapters] = useState(loadOpenChapters);
+  const [ctxMenu, setCtxMenu] = useState(null);
 
   const safeSnippets = useMemo(() => (Array.isArray(snippets) ? snippets : []), [snippets]);
 
@@ -104,7 +378,6 @@ export default function SerialListView({
     [filteredSnippets, sortAsc]
   );
 
-  // Ordered chapter names from subject.chapters + any chapter field found on snippets
   const chapterNames = useMemo(() => {
     const fromSubject = Array.isArray(subject?.chapters) ? subject.chapters : [];
     const fromSnippets = safeSnippets.map((s) => (s.chapter || '').trim()).filter(Boolean);
@@ -146,16 +419,14 @@ export default function SerialListView({
     e.preventDefault();
     const trimmed = newChapterName.trim();
     if (!trimmed) return;
-    if (onCreateChapter) {
-      onCreateChapter(subject.id, trimmed);
-    }
+    onCreateChapter?.(subject.id, trimmed);
     setChapterOpen(trimmed, true);
     setNewChapterName('');
     setShowAddChapter(false);
   };
 
   const handleQuickCopy = async (e, snippet) => {
-    e.stopPropagation();
+    e?.stopPropagation?.();
     const res = await copyToClipboard(snippet.code || '');
     if (res.success) {
       setCopiedId(snippet.id);
@@ -178,181 +449,73 @@ export default function SerialListView({
     onShowToast(updated.is_starred ? 'Added to Exam List' : 'Removed from Exam List');
   };
 
-  const handleDeleteClick = (e, snippet) => {
-    e.stopPropagation();
-    if (!onDeleteSnippet) return;
-    if (window.confirm(`Move "${snippet.title}" to Trash?`)) {
-      onDeleteSnippet(snippet.id);
-    }
+  const openSnippetMenu = (pos, item) => {
+    setCtxMenu({
+      x: pos.x,
+      y: pos.y,
+      title: item.title,
+      items: [
+        {
+          label: 'Copy code',
+          icon: Copy,
+          onClick: () => handleQuickCopy(null, item)
+        },
+        ...(onDeleteSnippet
+          ? [
+              {
+                label: 'Delete',
+                icon: Trash2,
+                danger: true,
+                onClick: () => {
+                  if (window.confirm(`Move "${item.title}" to Trash?`)) {
+                    onDeleteSnippet(item.id);
+                  }
+                }
+              }
+            ]
+          : [])
+      ]
+    });
   };
 
-  const handleDeleteChapterClick = (e, chapterName, count) => {
-    e.stopPropagation();
-    if (!onDeleteChapter) return;
-    const msg =
-      count > 0
-        ? `Remove chapter "${chapterName}"?\nIts ${count} ${count === 1 ? 'code' : 'codes'} will move to General (nothing deleted).`
-        : `Remove empty chapter "${chapterName}"?`;
-    if (window.confirm(msg)) {
-      onDeleteChapter(subject.id, chapterName);
-    }
-  };
-
-  const renderSnippetRow = (item, index, listLength, chapterScope = null) => {
-    const isCopied = copiedId === item.id;
-    const isLast = index === listLength - 1;
-
-    return (
-      <div
-        key={item.id}
-        onClick={() => onSelectSnippet(item)}
-        className="serial-card-item"
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '6px',
-          minHeight: '48px',
-          padding: '8px 8px 8px 12px',
-          borderBottom: isLast ? 'none' : '1px solid var(--border)',
-          cursor: 'pointer'
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '9px', flex: 1, minWidth: 0 }}>
-          <span
-            style={{
-              fontFamily: 'var(--font-mono)',
-              fontSize: '12px',
-              fontWeight: 600,
-              color: subject.color || 'var(--accent)',
-              flexShrink: 0,
-              width: '22px'
-            }}
-          >
-            {String(item.serialNumber || index + 1).padStart(2, '0')}
-          </span>
-
-          <span
-            style={{
-              fontSize: '14px',
-              fontWeight: 500,
-              color: 'var(--text-primary)',
-              lineHeight: 1.35,
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap',
-              minWidth: 0
-            }}
-          >
-            {item.title}
-          </span>
-        </div>
-
-        <div
-          style={{ display: 'flex', alignItems: 'center', gap: '1px', flexShrink: 0 }}
-          onClick={(e) => e.stopPropagation()}
-        >
-          <button
-            onClick={(e) => handleToggleStar(e, item)}
-            title={item.is_starred ? 'Unstar' : 'Star for exam'}
-            aria-label="Star snippet"
-            style={{
-              width: '28px',
-              height: '28px',
-              borderRadius: 'var(--radius-s)',
-              background: 'transparent',
-              color: item.is_starred ? '#f59e0b' : 'var(--text-dim)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center'
-            }}
-          >
-            <Star size={13.5} fill={item.is_starred ? '#f59e0b' : 'none'} />
-          </button>
-
-          <button
-            onClick={(e) => handleQuickCopy(e, item)}
-            title="Copy code"
-            aria-label={`Copy ${item.title}`}
-            style={{
-              width: '28px',
-              height: '28px',
-              borderRadius: 'var(--radius-s)',
-              background: isCopied ? 'var(--accent-dim)' : 'transparent',
-              color: isCopied ? 'var(--accent)' : 'var(--text-dim)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center'
-            }}
-          >
-            {isCopied ? <Check size={13.5} /> : <Copy size={13.5} />}
-          </button>
-
-          <div style={{ display: 'flex', flexDirection: 'column', marginLeft: '1px' }}>
-            <button
-              onClick={() => onMoveSnippet(item.id, sortAsc ? -1 : 1, chapterScope)}
-              aria-label="Move up"
-              title="Move up"
-              disabled={index === 0}
-              style={{
-                width: '22px',
-                height: '15px',
-                background: 'transparent',
-                color: 'var(--text-dim)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center'
-              }}
-            >
-              <ChevronUp size={13} />
-            </button>
-            <button
-              onClick={() => onMoveSnippet(item.id, sortAsc ? 1 : -1, chapterScope)}
-              aria-label="Move down"
-              title="Move down"
-              disabled={index === listLength - 1}
-              style={{
-                width: '22px',
-                height: '15px',
-                background: 'transparent',
-                color: 'var(--text-dim)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center'
-              }}
-            >
-              <ChevronDown size={13} />
-            </button>
-          </div>
-
-          {onDeleteSnippet && (
-            <button
-              onClick={(e) => handleDeleteClick(e, item)}
-              title="Delete code"
-              aria-label={`Delete ${item.title}`}
-              style={{
-                width: '28px',
-                height: '28px',
-                borderRadius: 'var(--radius-s)',
-                background: 'transparent',
-                color: 'var(--text-dim)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                marginLeft: '1px'
-              }}
-            >
-              <Trash2 size={13.5} />
-            </button>
-          )}
-        </div>
-      </div>
-    );
+  const openChapterMenu = (pos, group) => {
+    setCtxMenu({
+      x: pos.x,
+      y: pos.y,
+      title: group.name,
+      items: [
+        {
+          label: `Add code in ${group.name}`,
+          icon: Plus,
+          onClick: () => {
+            setChapterOpen(group.name, true);
+            onAddSnippetInChapter?.(group.name);
+          }
+        },
+        ...(onDeleteChapter
+          ? [
+              {
+                label: 'Delete chapter',
+                icon: Trash2,
+                danger: true,
+                onClick: () => {
+                  const msg =
+                    group.totalCount > 0
+                      ? `Delete chapter "${group.name}"?\nIts ${group.totalCount} ${group.totalCount === 1 ? 'code' : 'codes'} will move to General (nothing deleted).`
+                      : `Delete empty chapter "${group.name}"?`;
+                  if (window.confirm(msg)) {
+                    onDeleteChapter(subject.id, group.name);
+                  }
+                }
+              }
+            ]
+          : [])
+      ]
+    });
   };
 
   const starredCount = safeSnippets.filter((s) => s.is_starred).length;
 
-  // Group snippets by chapter when chapters exist
   const chapterGroups = hasChapters
     ? chapterNames.map((name) => {
         const key = name.toLowerCase();
@@ -630,7 +793,7 @@ export default function SerialListView({
         </div>
       )}
 
-      {/* Chapter Dropdown Accordions */}
+      {/* Chapter Dropdown Accordions (hold-press / right-click to delete) */}
       {hasChapters && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
           {[
@@ -653,128 +816,23 @@ export default function SerialListView({
                   overflow: 'hidden'
                 }}
               >
-                {/* Chapter Header (click to open/close dropdown) */}
-                <div
-                  role="button"
-                  tabIndex={0}
-                  aria-expanded={isOpen}
-                  onClick={() => toggleChapter(group.isGeneral ? '__general__' : group.name)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      toggleChapter(group.isGeneral ? '__general__' : group.name);
+                <ChapterHeader
+                  group={group}
+                  isOpen={isOpen}
+                  isFiltering={isFiltering}
+                  subjectColor={subject.color}
+                  onToggle={() => toggleChapter(group.isGeneral ? '__general__' : group.name)}
+                  onAddCode={() => {
+                    if (group.isGeneral) {
+                      onAddNewSnippet?.();
+                    } else {
+                      setChapterOpen(group.name, true);
+                      onAddSnippetInChapter?.(group.name);
                     }
                   }}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: '8px',
-                    minHeight: '50px',
-                    padding: '10px 8px 10px 12px',
-                    cursor: 'pointer',
-                    background: isOpen ? 'var(--bg-raised)' : 'var(--bg-surface)',
-                    borderBottom: isOpen ? '1px solid var(--border)' : 'none',
-                    userSelect: 'none'
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flex: 1, minWidth: 0 }}>
-                    {isOpen ? (
-                      <ChevronDown size={16} color="var(--text-body)" style={{ flexShrink: 0 }} />
-                    ) : (
-                      <ChevronRight size={16} color="var(--text-dim)" style={{ flexShrink: 0 }} />
-                    )}
-                    <span
-                      style={{
-                        width: '7px',
-                        height: '7px',
-                        borderRadius: '50%',
-                        background: group.isGeneral ? 'var(--text-dim)' : subject.color || 'var(--accent)',
-                        flexShrink: 0
-                      }}
-                    />
-                    <span
-                      style={{
-                        fontSize: '14.5px',
-                        fontWeight: 600,
-                        color: 'var(--text-primary)',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap'
-                      }}
-                    >
-                      {group.name}
-                    </span>
-                    <span
-                      style={{
-                        fontFamily: 'var(--font-mono)',
-                        fontSize: '11.5px',
-                        color: 'var(--text-dim)',
-                        background: 'var(--bg-base)',
-                        border: '1px solid var(--border)',
-                        padding: '1px 7px',
-                        borderRadius: '999px',
-                        flexShrink: 0
-                      }}
-                    >
-                      {isFiltering ? group.items.length : group.totalCount}
-                    </span>
-                  </div>
+                  onOpenContextMenu={openChapterMenu}
+                />
 
-                  <div
-                    style={{ display: 'flex', alignItems: 'center', gap: '2px', flexShrink: 0 }}
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (group.isGeneral) {
-                          onAddNewSnippet?.();
-                        } else {
-                          setChapterOpen(group.name, true);
-                          onAddSnippetInChapter?.(group.name);
-                        }
-                      }}
-                      title={group.isGeneral ? 'Add code' : `Add code in ${group.name}`}
-                      aria-label={group.isGeneral ? 'Add code' : `Add code in ${group.name}`}
-                      style={{
-                        width: '32px',
-                        height: '32px',
-                        borderRadius: 'var(--radius-s)',
-                        background: 'var(--accent-dim)',
-                        color: 'var(--accent)',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center'
-                      }}
-                    >
-                      <Plus size={16} strokeWidth={2.4} />
-                    </button>
-
-                    {!group.isGeneral && onDeleteChapter && (
-                      <button
-                        type="button"
-                        onClick={(e) => handleDeleteChapterClick(e, group.name, group.totalCount)}
-                        title={`Delete ${group.name}`}
-                        aria-label={`Delete ${group.name}`}
-                        style={{
-                          width: '32px',
-                          height: '32px',
-                          borderRadius: 'var(--radius-s)',
-                          background: 'transparent',
-                          color: 'var(--text-dim)',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          justifyContent: 'center'
-                        }}
-                      >
-                        <Trash2 size={14} />
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                {/* Dropdown Body */}
                 {isOpen && (
                   <div>
                     {group.items.length === 0 ? (
@@ -811,14 +869,23 @@ export default function SerialListView({
                         </button>
                       </div>
                     ) : (
-                      group.items.map((item, idx) =>
-                        renderSnippetRow(
-                          item,
-                          idx,
-                          group.items.length,
-                          group.isGeneral ? '' : group.name
-                        )
-                      )
+                      group.items.map((item, idx) => (
+                        <SnippetRow
+                          key={item.id}
+                          item={item}
+                          index={idx}
+                          listLength={group.items.length}
+                          subjectColor={subject.color}
+                          isCopied={copiedId === item.id}
+                          chapterScope={group.isGeneral ? '' : group.name}
+                          sortAsc={sortAsc}
+                          onSelect={onSelectSnippet}
+                          onToggleStar={handleToggleStar}
+                          onQuickCopy={handleQuickCopy}
+                          onMoveSnippet={onMoveSnippet}
+                          onOpenContextMenu={openSnippetMenu}
+                        />
+                      ))
                     )}
                   </div>
                 )}
@@ -846,7 +913,7 @@ export default function SerialListView({
         </div>
       )}
 
-      {/* Flat compact title-only list (when subject has no chapters yet) */}
+      {/* Flat compact title-only list (hold-press / right-click to delete) */}
       {!hasChapters && sortedSnippets.length > 0 && (
         <div
           style={{
@@ -858,11 +925,27 @@ export default function SerialListView({
             overflow: 'hidden'
           }}
         >
-          {sortedSnippets.map((item, index) =>
-            renderSnippetRow(item, index, sortedSnippets.length, null)
-          )}
+          {sortedSnippets.map((item, index) => (
+            <SnippetRow
+              key={item.id}
+              item={item}
+              index={index}
+              listLength={sortedSnippets.length}
+              subjectColor={subject.color}
+              isCopied={copiedId === item.id}
+              chapterScope={null}
+              sortAsc={sortAsc}
+              onSelect={onSelectSnippet}
+              onToggleStar={handleToggleStar}
+              onQuickCopy={handleQuickCopy}
+              onMoveSnippet={onMoveSnippet}
+              onOpenContextMenu={openSnippetMenu}
+            />
+          ))}
         </div>
       )}
+
+      <ContextMenu state={ctxMenu} onClose={() => setCtxMenu(null)} />
     </div>
   );
 }

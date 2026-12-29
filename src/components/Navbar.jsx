@@ -11,6 +11,61 @@ import {
   MoreVertical,
   FolderPlus
 } from 'lucide-react';
+import ContextMenu, { useLongPressMenu } from './ContextMenu';
+
+function SubjectTabButton({ sub, isActive, count, onSelect, onOpenContextMenu }) {
+  const color = sub.color || 'var(--accent)';
+  const press = useLongPressMenu((pos) => onOpenContextMenu(pos, sub, count));
+
+  return (
+    <button
+      role="tab"
+      aria-selected={isActive}
+      onContextMenu={press.onContextMenu}
+      onTouchStart={press.onTouchStart}
+      onTouchMove={press.onTouchMove}
+      onTouchEnd={press.onTouchEnd}
+      onTouchCancel={press.onTouchCancel}
+      onClick={() => {
+        if (press.consumeLongPressClick()) return;
+        onSelect(sub.id);
+      }}
+      className="subject-tab"
+      style={{
+        userSelect: 'none',
+        WebkitUserSelect: 'none',
+        WebkitTouchCallout: 'none'
+      }}
+    >
+      <span
+        style={{
+          width: '6px',
+          height: '6px',
+          borderRadius: '50%',
+          background: color,
+          opacity: isActive ? 1 : 0.55,
+          flexShrink: 0
+        }}
+      />
+      <span>{sub.name}</span>
+      <span
+        style={{
+          fontSize: '11px',
+          fontFamily: 'var(--font-mono)',
+          color: isActive ? 'var(--text-body)' : 'var(--text-dim)'
+        }}
+      >
+        {count}
+      </span>
+      {isActive && (
+        <span
+          className="subject-tab-indicator"
+          style={{ background: color }}
+        />
+      )}
+    </button>
+  );
+}
 
 export default function Navbar({
   activeView,
@@ -23,6 +78,7 @@ export default function Navbar({
   user = null,
   onManualSync,
   onOpenSubjectModal,
+  onDeleteSubject,
   onOpenNewSnippetModal,
   onOpenBackupModal,
   onOpenPhoneModal,
@@ -31,7 +87,33 @@ export default function Navbar({
   trashCount = 0
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [subjectCtxMenu, setSubjectCtxMenu] = useState(null);
   const menuRef = useRef(null);
+
+  const openSubjectContextMenu = (pos, sub, count) => {
+    if (!onDeleteSubject) return;
+    setSubjectCtxMenu({
+      x: pos.x,
+      y: pos.y,
+      title: sub.name,
+      items: [
+        {
+          label: `Delete "${sub.name}"`,
+          icon: Trash2,
+          danger: true,
+          onClick: () => {
+            const msg =
+              count > 0
+                ? `Move subject "${sub.name}" and its ${count} ${count === 1 ? 'snippet' : 'snippets'} to Trash?`
+                : `Move subject "${sub.name}" to Trash?`;
+            if (window.confirm(msg)) {
+              onDeleteSubject(sub.id);
+            }
+          }
+        }
+      ]
+    });
+  };
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -443,48 +525,21 @@ export default function Navbar({
           </div>
         </div>
 
-        {/* Clean underline subject tabs */}
+        {/* Clean underline subject tabs (hold-press / right-click to delete) */}
         <div className="subject-tabs-bar" role="tablist" aria-label="Subjects">
           {subjects.map((sub) => {
             const isActive = sub.id === activeSubjectId;
             const count = snippets.filter((s) => s.subjectId === sub.id).length;
-            const color = sub.color || 'var(--accent)';
 
             return (
-              <button
+              <SubjectTabButton
                 key={sub.id}
-                role="tab"
-                aria-selected={isActive}
-                onClick={() => setActiveSubjectId(sub.id)}
-                className="subject-tab"
-              >
-                <span
-                  style={{
-                    width: '6px',
-                    height: '6px',
-                    borderRadius: '50%',
-                    background: color,
-                    opacity: isActive ? 1 : 0.55,
-                    flexShrink: 0
-                  }}
-                />
-                <span>{sub.name}</span>
-                <span
-                  style={{
-                    fontSize: '11px',
-                    fontFamily: 'var(--font-mono)',
-                    color: isActive ? 'var(--text-body)' : 'var(--text-dim)'
-                  }}
-                >
-                  {count}
-                </span>
-                {isActive && (
-                  <span
-                    className="subject-tab-indicator"
-                    style={{ background: color }}
-                  />
-                )}
-              </button>
+                sub={sub}
+                isActive={isActive}
+                count={count}
+                onSelect={setActiveSubjectId}
+                onOpenContextMenu={openSubjectContextMenu}
+              />
             );
           })}
 
@@ -519,6 +574,8 @@ export default function Navbar({
           );
         })}
       </nav>
+
+      <ContextMenu state={subjectCtxMenu} onClose={() => setSubjectCtxMenu(null)} />
     </>
   );
 }
