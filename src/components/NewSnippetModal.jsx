@@ -5,6 +5,7 @@ import { detectLanguage, normalizeLanguage } from '../utils/languageDetect';
 import { cleanPastedContent } from '../utils/clipboardClean';
 import { checkSnippetSize, validateOrRepairSnippet } from '../utils/schema';
 import CodeEditor from './CodeEditor';
+import DarkSelect from './DarkSelect';
 
 export default function NewSnippetModal({
   subjects,
@@ -246,25 +247,12 @@ export default function NewSnippetModal({
               >
                 Subject
               </label>
-              <select
+              <DarkSelect
+                ariaLabel="Subject"
                 value={selectedSubjectId}
-                onChange={(e) => setSelectedSubjectId(e.target.value)}
-                style={{
-                  width: '100%',
-                  background: 'var(--bg-base)',
-                  border: '1px solid var(--border)',
-                  borderRadius: 'var(--radius-m)',
-                  padding: '9px 12px',
-                  color: 'var(--text-primary)',
-                  fontSize: '13px'
-                }}
-              >
-                {subjects.map((sub) => (
-                  <option key={sub.id} value={sub.id}>
-                    {sub.name}
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => setSelectedSubjectId(val)}
+                options={subjects.map((sub) => ({ value: sub.id, label: sub.name }))}
+              />
             </div>
 
             <div>
@@ -350,29 +338,18 @@ export default function NewSnippetModal({
               </label>
 
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <select
+                <DarkSelect
+                  compact
+                  ariaLabel="Language"
                   value={language}
-                  onChange={(e) => {
-                    setLanguage(e.target.value);
+                  onChange={(val) => {
+                    setLanguage(val);
                     setManualLangOverride(true);
                     setDetectedBadge('');
                   }}
-                  style={{
-                    background: 'var(--bg-base)',
-                    border: '1px solid var(--border)',
-                    borderRadius: 'var(--radius-s)',
-                    padding: '4px 8px',
-                    color: 'var(--text-body)',
-                    fontSize: '11px',
-                    fontFamily: 'var(--font-mono)'
-                  }}
-                >
-                  {SUPPORTED_LANGUAGES.map((lang) => (
-                    <option key={lang.id} value={lang.id}>
-                      {lang.name}
-                    </option>
-                  ))}
-                </select>
+                  style={{ fontFamily: 'var(--font-mono)' }}
+                  options={SUPPORTED_LANGUAGES.map((lang) => ({ value: lang.id, label: lang.name }))}
+                />
 
                 <button
                   type="button"

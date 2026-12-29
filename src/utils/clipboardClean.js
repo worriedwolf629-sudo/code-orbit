@@ -156,7 +156,7 @@ const SUBSCRIPT_MAP = {
 };
 
 const LATEX_COMMAND_HINT_RE =
-  /\\(?:times|cdot|div|pm|mp|leq?|geq?|neq?|approx|equiv|infty|to|rightarrow|leftarrow|leftrightarrow|Rightarrow|Leftrightarrow|sum|prod|int|sqrt|d?t?frac|binom|pi|theta|alpha|beta|gamma|delta|epsilon|lambda|mu|sigma|omega|Omega|Theta|Delta|Sigma|log|ln|sin|cos|tan|mod|bmod|pmod|text|mathrm|mathbf|mathit|operatorname|left|right|lceil|rceil|lfloor|rfloor|langle|rangle|in|notin|subset|subseteq|cup|cap|emptyset|forall|exists|land|lor|oplus|ldots|cdots)\b/;
+  /\\(?:times|cdot|div|pm|mp|leq?|geq?|neq?|approx|equiv|infty|to|rightarrow|leftarrow|leftrightarrow|Rightarrow|Leftrightarrow|sum|prod|int|sqrt|d?t?frac|binom|pi|theta|alpha|beta|gamma|delta|epsilon|lambda|mu|sigma|omega|Omega|Theta|Delta|Sigma|log|ln|sin|cos|tan|mod|bmod|pmod|text|mathrm|mathbf|mathit|operatorname|left|right|lceil|rceil|lfloor|rfloor|langle|rangle|in|notin|subset|subseteq|cup|cap|emptyset|forall|exists|land|lor|oplus|ldots|cdots)(?![a-zA-Z])/;
 
 const STRONG_CODE_RE =
   /(?:^\s*#include\b|^\s*(?:public|private|protected)\s+(?:class|static|void|int|interface)\b|^\s*(?:import|package)\s+[\w.]+|^\s*def\s+\w+\s*\(|^\s*function\s+\w*\s*\(|^\s*(?:const|let|var)\s+\w+\s*=|^\s*SELECT\b.+\bFROM\b|^\s*<!DOCTYPE\b|\bSystem\.out\.|\bconsole\.log\(|\bprintf\s*\(|\bcout\s*<<|\bstd::)/im;
@@ -334,52 +334,61 @@ function cleanLatexSegments(text, isCodeField) {
   if (REGEX_OR_SHELL_RE.test(text)) {
     return { text, latexCleaned: false };
   }
-  if (isCodeField && STRONG_CODE_RE.test(text)) {
-    return { text, latexCleaned: false };
-  }
+
+  const isSafeMathBlock = (inner) => {
+    const t = inner.trim();
+    if (!t) return false;
+    if (STRONG_CODE_RE.test(t)) return false;
+    const hasLatexCmd = LATEX_COMMAND_HINT_RE.test(t);
+    if (!hasLatexCmd && /[;{}]/.test(t)) return false;
+    if (isCodeField) {
+      return hasLatexCmd || /^[0-9a-zA-Z\s+\-*/^_().,=<>!:|]+$/.test(t);
+    }
+    return true;
+  };
 
   let changed = false;
   let result = text;
 
-  // 1. Display math blocks: \[ ... \]
+  // 1. Display math blocks: \[ ... \] (safe even when pasted alongside C/Java/Python code)
   result = result.replace(/\\\[([\s\S]*?)\\\]/g, (full, inner) => {
-    const trimmedInner = inner.trim();
-    if (!trimmedInner) return full;
-    changed = true;
-    return convertLatexInner(trimmedInner);
-  });
-
-  // 2. Display math blocks: $$ ... $$
-  result = result.replace(/\$\$([\s\S]*?)\$\$/g, (full, inner) => {
-    const trimmedInner = inner.trim();
-    if (!trimmedInner) return full;
-    changed = true;
-    return convertLatexInner(trimmedInner);
-  });
-
-  // 3. Inline math blocks: \( ... \)
-  result = result.replace(/\\\(([\s\S]*?)\\\)/g, (full, inner) => {
-    const trimmedInner = inner.trim();
-    if (!trimmedInner) return full;
-    changed = true;
-    return convertLatexInner(trimmedInner);
-  });
-
-  // 4. Inline $...$ math (only when clearly LaTeX command inside, so "$100" / "$HOME" stay untouched)
-  result = result.replace(/\$([^$\n]{1,160})\$/g, (full, inner) => {
-    if (!LATEX_COMMAND_HINT_RE.test(inner)) return full;
+    if (!isSafeMathBlock(inner)) return full;
     changed = true;
     return convertLatexInner(inner);
   });
 
-  // 5. Bare LaTeX expression without delimiters (e.g. "(3+((5+9)\times2))")
-  if (!changed && LATEX_COMMAND_HINT_RE.test(result) && !result.includes('\\documentclass')) {
-    if (!isCodeField || !STRONG_CODE_RE.test(result)) {
-      const converted = convertLatexInner(result);
-      if (converted !== result) {
-        result = converted;
-        changed = true;
-      }
+  // 2. Display math blocks: $$ ... $$
+  result = result.replace(/\$\$([\s\S]*?)\$\$/g, (full, inner) => {
+    if (!isSafeMathBlock(inner)) return full;
+    changed = true;
+    return convertLatexInner(inner);
+  });
+
+  // 3. Inline math blocks: \( ... \)
+  result = result.replace(/\\\(([\s\S]*?)\\\)/g, (full, inner) => {
+    if (!isSafeMathBlock(inner)) return full;
+    changed = true;
+    return convertLatexInner(inner);
+  });
+
+  // 4. Inline $...$ math (only when clearly LaTeX command inside, so "$100" / "$HOME" stay untouched)
+  result = result.replace(/\$([^$\n]{1,160})\$/g, (full, inner) => {
+    if (!LATEX_COMMAND_HINT_RE.test(inner) || !isSafeMathBlock(inner)) return full;
+    changed = true;
+    return convertLatexInner(inner);
+  });
+
+  // 5. Bare LaTeX expression without delimiters (never run over real source code)
+  if (
+    !changed &&
+    LATEX_COMMAND_HINT_RE.test(result) &&
+    !result.includes('\\documentclass') &&
+    (!isCodeField || !STRONG_CODE_RE.test(result))
+  ) {
+    const converted = convertLatexInner(result);
+    if (converted !== result) {
+      result = converted;
+      changed = true;
     }
   }
 

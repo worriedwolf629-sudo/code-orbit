@@ -7,6 +7,7 @@ import {
   createRollingSnapshot
 } from '../utils/backupService';
 import { downloadSubjectMarkdown, openPrintRevisionSheet } from '../utils/exportService';
+import DarkSelect from './DarkSelect';
 
 export default function BackupModal({
   onClose,
@@ -425,25 +426,19 @@ export default function BackupModal({
                   </div>
 
                   <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-                    <select
-                      value={exportSubjectId || (subjects[0]?.id || '')}
-                      onChange={(e) => setExportSubjectId(e.target.value)}
-                      style={{
-                        flex: '1 1 180px',
-                        padding: '8px 10px',
-                        background: 'var(--bg-raised)',
-                        border: '1px solid var(--border)',
-                        borderRadius: 'var(--radius-s)',
-                        color: 'var(--text-primary)',
-                        fontSize: '12px'
-                      }}
-                    >
-                      {subjects.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.name} ({snippets.filter((snip) => snip.subjectId === s.id).length} snippets)
-                        </option>
-                      ))}
-                    </select>
+                    <div style={{ flex: '1 1 180px', minWidth: 0 }}>
+                      <DarkSelect
+                        compact
+                        ariaLabel="Export subject"
+                        value={exportSubjectId || (subjects[0]?.id || '')}
+                        onChange={(val) => setExportSubjectId(val)}
+                        options={subjects.map((s) => ({
+                          value: s.id,
+                          label: `${s.name} (${snippets.filter((snip) => snip.subjectId === s.id).length} snippets)`
+                        }))}
+                        style={{ width: '100%' }}
+                      />
+                    </div>
 
                     <button
                       onClick={() => {

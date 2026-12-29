@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { EditorState, Compartment } from '@codemirror/state';
+import { EditorState, Compartment, Prec } from '@codemirror/state';
 import {
   EditorView,
   keymap,
@@ -256,32 +256,42 @@ export default function CodeEditor({
             onChangeRef.current?.(update.state.doc.toString());
           }
         }),
-        EditorView.domEventHandlers({
-          paste(event, view) {
-            const raw = event.clipboardData?.getData('text/plain');
-            if (!raw) return false;
-            const cleaned = cleanPastedContent(raw, { mode: 'code' });
-            const textToInsert = cleaned.changed ? cleaned.text : raw;
+        Prec.highest(
+          EditorView.domEventHandlers({
+            paste(event, view) {
+              const raw = event.clipboardData?.getData('text/plain');
+              if (!raw) return false;
+              const cleaned = cleanPastedContent(raw, { mode: 'code' });
+              const textToInsert = cleaned.changed ? cleaned.text : raw;
 
-            if (onDetectRef.current) {
-              const langHint = cleaned.fencedLanguage
-                ? normalizeLanguage(cleaned.fencedLanguage)
-                : textToInsert.trim().length >= 8
-                ? detectLanguage(textToInsert)
-                : 'plaintext';
-              if (langHint && langHint !== 'plaintext') {
-                onDetectRef.current(langHint);
+              if (onDetectRef.current) {
+                const langHint = cleaned.fencedLanguage
+                  ? normalizeLanguage(cleaned.fencedLanguage)
+                  : textToInsert.trim().length >= 8
+                  ? detectLanguage(textToInsert)
+                  : 'plaintext';
+                if (langHint && langHint !== 'plaintext') {
+                  onDetectRef.current(langHint);
+                }
               }
-            }
 
-            if (cleaned.changed) {
-              event.preventDefault();
-              view.dispatch(view.state.replaceSelection(cleaned.text));
-              onPasteCleanedRef.current?.(cleaned.reasons);
-              return true;
+              if (cleaned.changed) {
+                event.preventDefault();
+                view.dispatch(view.state.replaceSelection(cleaned.text));
+                onPasteCleanedRef.current?.(cleaned.reasons);
+                return true;
+              }
+              return false;
             }
-            return false;
+          })
+        ),
+        EditorView.clipboardInputFilter.of((rawText) => {
+          const cleaned = cleanPastedContent(rawText, { mode: 'code' });
+          if (cleaned.changed) {
+            setTimeout(() => onPasteCleanedRef.current?.(cleaned.reasons), 0);
+            return cleaned.text;
           }
+          return rawText;
         })
       ]
     });

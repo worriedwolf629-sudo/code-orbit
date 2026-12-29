@@ -29,6 +29,7 @@ import { useReadingPrefs } from '../utils/readingPrefs';
 import { CodeSurface, formatDisplayLanguage } from './CodeBlock';
 import ReadingSettingsSheet from './ReadingSettingsSheet';
 import CodeEditor from './CodeEditor';
+import DarkSelect from './DarkSelect';
 
 function formatLastReviewed(iso) {
   if (!iso) return 'Not reviewed yet';
@@ -603,21 +604,16 @@ export default function CodeDetailModal({
                     </span>
                   )}
                 </label>
-                <select
+                <DarkSelect
+                  ariaLabel="Language"
                   value={editLanguage}
-                  onChange={(e) => {
-                    setEditLanguage(e.target.value);
+                  onChange={(val) => {
+                    setEditLanguage(val);
                     setManualLangOverride(true);
                     setDetectedBadge('');
                   }}
-                  style={editInputStyle}
-                >
-                  {SUPPORTED_LANGUAGES.map((l) => (
-                    <option key={l.id} value={l.id} style={{ background: '#0D0E12' }}>
-                      {l.name}
-                    </option>
-                  ))}
-                </select>
+                  options={SUPPORTED_LANGUAGES.map((l) => ({ value: l.id, label: l.name }))}
+                />
               </div>
               <div>
                 <label style={editLabelStyle}>Serial #</label>

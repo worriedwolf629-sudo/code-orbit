@@ -62,4 +62,14 @@ describe('cleanPastedContent (ChatGPT paste fixer)', () => {
       'Result: a · b → c.'
     );
   });
+
+  it('cleans \\[ ... \\] math block even when pasted together with C code', () => {
+    const raw =
+      '\\[\n(3+((5+9)\\times2))\n\\]\n\n#include <stdio.h>\nint main() {\n    printf("ans=%d\\n", 31);\n}';
+    const res = cleanPastedContent(raw, { mode: 'code' });
+    expect(res.changed).toBe(true);
+    expect(res.text).toBe(
+      '(3+((5+9)×2))\n\n#include <stdio.h>\nint main() {\n    printf("ans=%d\\n", 31);\n}'
+    );
+  });
 });
