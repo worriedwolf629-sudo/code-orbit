@@ -18,7 +18,8 @@ import {
   AlertTriangle,
   AlertCircle,
   CheckCircle2,
-  XCircle
+  XCircle,
+  MessageSquare
 } from 'lucide-react';
 import { SUPPORTED_LANGUAGES, getLanguageLabel } from '../utils/syntaxHighlight';
 import { normalizeLanguage } from '../utils/languageDetect';
@@ -26,6 +27,7 @@ import { checkSnippetSize, validateOrRepairSnippet } from '../utils/schema';
 import { copyToClipboard } from '../utils/clipboard';
 import { getThemeMeta } from '../utils/codeOrbitTheme';
 import { useReadingPrefs } from '../utils/readingPrefs';
+import { CHATGPT_ACTIONS, openInChatGpt } from '../utils/chatgptLink';
 import { CodeSurface, formatDisplayLanguage } from './CodeBlock';
 import ReadingSettingsSheet from './ReadingSettingsSheet';
 import CodeEditor from './CodeEditor';
@@ -558,6 +560,34 @@ export default function CodeDetailModal({
                         <span>Export file</span>
                       </button>
                       <div className="cv-menu-divider" />
+                      <div
+                        style={{
+                          padding: '4px 12px 2px',
+                          fontSize: '10.5px',
+                          fontWeight: 600,
+                          textTransform: 'uppercase',
+                          letterSpacing: '0.05em',
+                          color: '#797D86'
+                        }}
+                      >
+                        Ask ChatGPT
+                      </div>
+                      {CHATGPT_ACTIONS.map((action) => (
+                        <button
+                          key={action.id}
+                          type="button"
+                          role="menuitem"
+                          className="cv-menu-item"
+                          onClick={() => {
+                            setIsMenuOpen(false);
+                            openInChatGpt(snippet, action.id, onShowToast);
+                          }}
+                        >
+                          <MessageSquare size={15} color="#D9FF80" />
+                          <span>{action.label}</span>
+                        </button>
+                      ))}
+                      <div className="cv-menu-divider" />
                       <button
                         type="button"
                         role="menuitem"
@@ -839,6 +869,49 @@ export default function CodeDetailModal({
                       >
                         <XCircle size={15} /> Missed it
                       </button>
+                    </div>
+
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        flexWrap: 'wrap',
+                        gap: '6px',
+                        marginTop: '14px'
+                      }}
+                    >
+                      <span
+                        style={{
+                          fontSize: '11.5px',
+                          color: '#797D86',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '4px',
+                          marginRight: '2px'
+                        }}
+                      >
+                        <MessageSquare size={12} color="#D9FF80" /> Ask ChatGPT:
+                      </span>
+                      {CHATGPT_ACTIONS.map((action) => (
+                        <button
+                          key={action.id}
+                          type="button"
+                          onClick={() => openInChatGpt(snippet, action.id, onShowToast)}
+                          style={{
+                            height: '32px',
+                            padding: '0 11px',
+                            borderRadius: '8px',
+                            background: '#191B20',
+                            border: '1px solid #292B30',
+                            color: '#F5F3ED',
+                            fontSize: '12px',
+                            fontWeight: 500
+                          }}
+                        >
+                          {action.shortLabel}
+                        </button>
+                      ))}
                     </div>
                   </div>
                 ) : (

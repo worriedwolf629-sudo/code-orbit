@@ -11,9 +11,11 @@ import {
   BookOpen,
   Filter,
   FileText,
-  Printer
+  Printer,
+  MessageSquare
 } from 'lucide-react';
 import { downloadSubjectMarkdown, openPrintRevisionSheet } from '../utils/exportService';
+import { CHATGPT_ACTIONS, openInChatGpt } from '../utils/chatgptLink';
 import CodeBlock from './CodeBlock';
 
 export default function RevisionView({
@@ -627,6 +629,49 @@ export default function RevisionView({
                   </div>
                 </div>
               )}
+
+              {/* One-tap Ask ChatGPT helper row */}
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: '6px',
+                  paddingTop: '2px'
+                }}
+              >
+                <span
+                  style={{
+                    fontSize: '11px',
+                    color: 'var(--text-dim)',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                    marginRight: '2px'
+                  }}
+                >
+                  <MessageSquare size={12} color="#D9FF80" /> Ask ChatGPT:
+                </span>
+                {CHATGPT_ACTIONS.map((action) => (
+                  <button
+                    key={action.id}
+                    type="button"
+                    onClick={() => openInChatGpt(item, action.id, onShowToast)}
+                    style={{
+                      height: '30px',
+                      padding: '0 10px',
+                      borderRadius: '8px',
+                      background: '#191B20',
+                      border: '1px solid #292B30',
+                      color: '#F5F3ED',
+                      fontSize: '11.5px',
+                      fontWeight: 500
+                    }}
+                  >
+                    {action.shortLabel}
+                  </button>
+                ))}
+              </div>
             </div>
           );
         })}
