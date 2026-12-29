@@ -279,7 +279,7 @@ export default function App() {
 
   const handleManualSync = async () => {
     const mode = getActiveSyncMode();
-    if (mode === 'none') {
+    if (mode === 'none' || (mode === 'cloud' && !user)) {
       setIsPhoneModalOpen(true);
       return;
     }

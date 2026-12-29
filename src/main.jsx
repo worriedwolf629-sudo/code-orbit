@@ -16,8 +16,8 @@ import App from './App.jsx';
 import ErrorBoundary from './components/ErrorBoundary.jsx';
 import { registerSW } from 'virtual:pwa-register';
 
-// Register Service Worker for web PWA; skip inside bundled Android WebView APK
-if (window.location.hostname !== 'appassets.androidplatform.net') {
+// Register Service Worker for web PWA; skip inside bundled Android WebView APK & native desktop app
+if (window.location.hostname !== 'appassets.androidplatform.net' && !window.__CODEORBIT_DESKTOP__) {
   registerSW({ immediate: true });
 }
 
