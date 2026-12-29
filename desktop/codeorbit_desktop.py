@@ -865,6 +865,7 @@ def run_desktop_window(port, token, server_to_stop=None, adb_bridge=None):
             rgba.parse("#0D0E12")
             webview.set_background_color(rgba)
             webview.connect("decide-policy", self._on_decide_policy)
+            webview.connect("create", self._on_create_window)
 
             key_ctrl = Gtk.EventControllerKey()
 
@@ -899,25 +900,50 @@ def run_desktop_window(port, token, server_to_stop=None, adb_bridge=None):
             webview.load_uri(app_url)
             win.present()
 
+        def _open_external(self, uri):
+            if not uri:
+                return
+            try:
+                parsed = urllib.parse.urlparse(uri)
+                if (
+                    parsed.scheme == "https"
+                    and parsed.hostname in ("chatgpt.com", "www.chatgpt.com")
+                ):
+                    chatgpt_bin = shutil.which("chatgpt")
+                    if chatgpt_bin:
+                        subprocess.Popen(
+                            [chatgpt_bin, uri],
+                            start_new_session=True,
+                            stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL,
+                        )
+                        return
+            except Exception:
+                pass
+            try:
+                Gio.AppInfo.launch_default_for_uri(uri, None)
+            except Exception:
+                pass
+
+        def _on_create_window(self, _webview, navigation_action):
+            uri = navigation_action.get_request().get_uri() if navigation_action else ""
+            if uri and uri.startswith(("http://", "https://")):
+                self._open_external(uri)
+            return None
+
         def _on_decide_policy(self, _webview, decision, decision_type):
             if decision_type == WebKit.PolicyDecisionType.NAVIGATION_ACTION:
                 action = decision.get_navigation_action()
                 uri = action.get_request().get_uri() if action else ""
                 if uri and uri.startswith(("http://", "https://")) and not uri.startswith(origin):
-                    try:
-                        Gio.AppInfo.launch_default_for_uri(uri, None)
-                    except Exception:
-                        pass
+                    self._open_external(uri)
                     decision.ignore()
                     return True
             elif decision_type == WebKit.PolicyDecisionType.NEW_WINDOW_ACTION:
                 action = decision.get_navigation_action()
                 uri = action.get_request().get_uri() if action else ""
                 if uri and uri.startswith(("http://", "https://")):
-                    try:
-                        Gio.AppInfo.launch_default_for_uri(uri, None)
-                    except Exception:
-                        pass
+                    self._open_external(uri)
                 decision.ignore()
                 return True
             return False
