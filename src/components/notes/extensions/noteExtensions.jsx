@@ -628,7 +628,7 @@ const CALLOUT_META = {
   note: { Icon: Info, defaultTitle: 'Note' }
 };
 
-function CalloutView({ node, updateAttributes, editor }) {
+function CalloutView({ node, updateAttributes, editor, deleteNode }) {
   const variant = node.attrs.variant || 'remember';
   const meta = CALLOUT_META[variant] || CALLOUT_META.remember;
   const Icon = meta.Icon;
@@ -650,17 +650,28 @@ function CalloutView({ node, updateAttributes, editor }) {
           <span>{node.attrs.title || meta.defaultTitle}</span>
         )}
         {isEditable && (
-          <select
-            className="note-callout-variant"
-            value={variant}
-            onChange={(e) => updateAttributes({ variant: e.target.value })}
-            aria-label="Callout style"
-          >
-            <option value="remember">Remember</option>
-            <option value="note">Note</option>
-            <option value="tip">Tip</option>
-            <option value="warning">Warning</option>
-          </select>
+          <>
+            <select
+              className="note-callout-variant"
+              value={variant}
+              onChange={(e) => updateAttributes({ variant: e.target.value })}
+              aria-label="Callout style"
+            >
+              <option value="remember">Remember</option>
+              <option value="note">Note</option>
+              <option value="tip">Tip</option>
+              <option value="warning">Warning</option>
+            </select>
+            <button
+              type="button"
+              className="note-mini-btn is-danger"
+              onClick={() => deleteNode()}
+              title="Delete callout"
+              aria-label="Delete callout"
+            >
+              <Trash2 size={13} />
+            </button>
+          </>
         )}
       </div>
       <NodeViewContent className="note-callout-body" />
@@ -694,7 +705,7 @@ export const Callout = Node.create({
 // 7. COLLAPSIBLE TOGGLE SECTION
 // ============================================================================
 
-function ToggleSectionView({ node, updateAttributes, editor }) {
+function ToggleSectionView({ node, updateAttributes, editor, deleteNode }) {
   const open = Boolean(node.attrs.open);
   const isEditable = useNoteEditable(editor);
 
@@ -725,6 +736,17 @@ function ToggleSectionView({ node, updateAttributes, editor }) {
             onClick={() => updateAttributes({ open: !open })}
           >
             {node.attrs.title || 'Details'}
+          </button>
+        )}
+        {isEditable && (
+          <button
+            type="button"
+            className="note-mini-btn is-danger"
+            onClick={() => deleteNode()}
+            title="Delete section"
+            aria-label="Delete toggle section"
+          >
+            <Trash2 size={13} />
           </button>
         )}
       </div>
@@ -761,7 +783,7 @@ export const ToggleSection = Node.create({
 // 8. SYNTAX-HIGHLIGHTED CODE BLOCK (Reuses Shiki + ChatGPT monospace exact)
 // ============================================================================
 
-function NoteCodeBlockView({ node, updateAttributes, editor }) {
+function NoteCodeBlockView({ node, updateAttributes, editor, deleteNode }) {
   const isEditable = useNoteEditable(editor);
   const lang = normalizeLanguage(node.attrs.language || 'plaintext');
   const codeText = node.textContent || '';
@@ -821,6 +843,17 @@ function NoteCodeBlockView({ node, updateAttributes, editor }) {
             {copied ? <Check size={13} color="var(--accent)" /> : <Copy size={13} />}
             <span>{copied ? 'Copied' : 'Copy'}</span>
           </button>
+          {isEditable && (
+            <button
+              type="button"
+              className="note-mini-btn is-danger"
+              onClick={() => deleteNode()}
+              title="Delete code block"
+              aria-label="Delete code block"
+            >
+              <Trash2 size={13} />
+            </button>
+          )}
         </div>
       </div>
 
