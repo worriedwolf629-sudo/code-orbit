@@ -1,3 +1,4 @@
+import DOMPurify from 'dompurify';
 import {
   putNoteAttachment,
   getNoteAttachment,
@@ -143,6 +144,37 @@ export async function saveImageFromDataUrl(dataUrl, { noteId = '', filename = 'p
   });
 }
 
+export function sanitizeSvgMarkup(rawSvg) {
+  if (!rawSvg) return '';
+  if (typeof DOMPurify?.sanitize === 'function' && DOMPurify.isSupported) {
+    return DOMPurify.sanitize(String(rawSvg), {
+      USE_PROFILES: { svg: true, svgFilters: true },
+      FORBID_TAGS: ['script', 'foreignObject', 'iframe', 'a', 'image'],
+      FORBID_ATTR: ['onload', 'onerror', 'onclick', 'onmouseover', 'href', 'xlink:href']
+    });
+  }
+  return '';
+}
+
+export function decodeSvgDataUrl(dataUrl) {
+  if (typeof dataUrl !== 'string' || !/^data:image\/svg\+xml/i.test(dataUrl)) return null;
+  const comma = dataUrl.indexOf(',');
+  if (comma === -1) return null;
+  const header = dataUrl.slice(5, comma);
+  const payload = dataUrl.slice(comma + 1);
+  try {
+    if (/;base64/i.test(header)) {
+      const bin = atob(payload);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+      return new TextDecoder().decode(bytes);
+    }
+    return decodeURIComponent(payload);
+  } catch {
+    return null;
+  }
+}
+
 export async function fetchDesktopClipboardImage() {
   if (!isDesktopApp()) return null;
   const cfg = getLocalSyncConfig();
@@ -154,12 +186,64 @@ export async function fetchDesktopClipboardImage() {
       cache: 'no-store'
     });
     if (res.status !== 200) return null;
+    const mime = (res.headers.get('Content-Type') || 'image/png').split(';')[0].trim().toLowerCase();
+    if (mime === 'image/svg+xml') {
+      const svgText = await res.text();
+      const safeSvg = sanitizeSvgMarkup(svgText);
+      if (!safeSvg) return null;
+      return { kind: 'svg', svg: safeSvg, mimeType: 'image/svg+xml' };
+    }
+    if (!ALLOWED_IMAGE_MIMES.has(mime)) return null;
     const blob = await res.blob();
     if (!blob || blob.size === 0 || blob.size > MAX_IMAGE_BYTES) return null;
-    return new File([blob], `screenshot-${Date.now()}.png`, { type: 'image/png' });
+    const ext = mime.split('/')[1] || 'png';
+    return new File([blob], `pasted-image-${Date.now()}.${ext === 'jpeg' ? 'jpg' : ext}`, { type: mime });
   } catch {
     return null;
   }
+}
+
+export async function readAsyncClipboardImages() {
+  if (typeof navigator === 'undefined' || !navigator.clipboard?.read) return [];
+  try {
+    const items = await navigator.clipboard.read();
+    const out = [];
+    for (const item of items) {
+      const mime =
+        ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/avif', 'image/svg+xml'].find(
+          (m) => item.types.includes(m)
+        ) || item.types.find((t) => t.startsWith('image/'));
+      if (!mime) continue;
+      const blob = await item.getType(mime);
+      if (!blob || blob.size === 0 || blob.size > MAX_IMAGE_BYTES) continue;
+      if (mime === 'image/svg+xml') {
+        const text = await blob.text();
+        const safeSvg = sanitizeSvgMarkup(text);
+        if (safeSvg) out.push({ kind: 'svg', svg: safeSvg, mimeType: 'image/svg+xml' });
+      } else if (ALLOWED_IMAGE_MIMES.has(mime)) {
+        const ext = mime.split('/')[1] || 'png';
+        out.push(new File([blob], `pasted-image-${Date.now()}.${ext === 'jpeg' ? 'jpg' : ext}`, { type: mime }));
+      }
+    }
+    return out;
+  } catch {
+    // Permission denied or unsupported
+    return [];
+  }
+}
+
+export async function saveAttachmentOrSvg(item, { noteId = '', filename = 'pasted-diagram' } = {}) {
+  if (!item) return null;
+  if (item.kind === 'svg' && item.svg) {
+    return saveSanitizedSvgAsPng(item.svg, { noteId, filename });
+  }
+  const mime = String(item.type || '').split(';')[0].trim().toLowerCase();
+  if (mime === 'image/svg+xml') {
+    const raw = await item.text();
+    const safe = sanitizeSvgMarkup(raw);
+    return safe ? saveSanitizedSvgAsPng(safe, { noteId, filename }) : null;
+  }
+  return saveAttachmentBlob(item, { noteId, mimeType: mime, filename: item.name || filename });
 }
 
 export async function saveSanitizedSvgAsPng(svgMarkup, { noteId = '', filename = 'diagram' } = {}) {

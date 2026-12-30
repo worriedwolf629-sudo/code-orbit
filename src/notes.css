@@ -823,6 +823,7 @@
   display: block;
   width: 100%;
   height: auto;
+  object-fit: contain;
   cursor: zoom-in;
 }
 
@@ -1149,6 +1150,7 @@
   max-height: calc(100dvh - 110px);
   object-fit: contain;
   border-radius: 8px;
+  touch-action: pinch-zoom pan-x pan-y;
 }
 
 .notes-lightbox-close {

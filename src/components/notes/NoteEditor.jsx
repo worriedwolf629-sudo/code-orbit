@@ -55,12 +55,18 @@ import {
   ToggleSection
 } from './extensions/noteExtensions';
 import {
+  captureClipboardImageFiles,
   parseClipboardToTiptapNodes,
+  replacePlaceholdersWithSavedImages,
   markdownToTiptapNodes,
   plainTextToTiptapNodes,
   isSafeHref
 } from '../../utils/notePaste';
-import { saveAttachmentBlob, fetchDesktopClipboardImage } from '../../utils/noteAttachments';
+import {
+  saveAttachmentOrSvg,
+  readAsyncClipboardImages,
+  fetchDesktopClipboardImage
+} from '../../utils/noteAttachments';
 import {
   extractPlainTextFromDoc,
   serializeDocToMarkdown,
@@ -106,7 +112,8 @@ export default function NoteEditor({
 }) {
   const [mode, setMode] = useState(initialMode);
   const [title, setTitle] = useState(note.title || 'Untitled Note');
-  const [saveState, setSaveState] = useState('saved'); // 'saved' | 'saving' | 'unsaved'
+  const [saveState, setSaveState] = useState('saved'); // 'saved' | 'saving' | 'unsaved' | 'error'
+  const [imageUploading, setImageUploading] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [insertSheetOpen, setInsertSheetOpen] = useState(false);
   const [insertFilter, setInsertFilter] = useState('');
@@ -166,46 +173,74 @@ export default function NoteEditor({
 
   const insertImageFiles = useCallback(
     async (editorInstance, files, target = null) => {
-      if (!editorInstance || !files?.length) return;
-      for (const file of files) {
-        try {
-          const saved = await saveAttachmentBlob(file, {
-            noteId: latestNoteRef.current.id,
-            mimeType: file.type,
-            filename: file.name || 'diagram.png'
-          });
-          const nodeJson = {
-            type: 'noteImage',
-            attrs: {
-              attachmentId: saved.id,
-              alt: file.name || 'Diagram',
-              caption: '',
-              widthPercent: 100
+      if (!editorInstance || !files?.length) return false;
+      setImageUploading(true);
+      setSaveState('saving');
+      let anySaved = false;
+      let anyFailed = false;
+      try {
+        for (const file of files) {
+          try {
+            const saved = await saveAttachmentOrSvg(file, {
+              noteId: latestNoteRef.current.id,
+              filename: file.name || 'pasted-diagram'
+            });
+            if (!saved) {
+              anyFailed = true;
+              continue;
             }
-          };
-          if (target && typeof target.pos === 'number' && target.action === 'replace') {
-            const existing = editorInstance.state.doc.nodeAt(target.pos);
-            if (existing) {
+            const nodeJson = {
+              type: 'noteImage',
+              attrs: {
+                attachmentId: saved.id,
+                alt: file.name || 'Diagram',
+                caption: '',
+                widthPercent: 100
+              }
+            };
+            if (target && typeof target.pos === 'number' && target.action === 'replace') {
+              const existing = editorInstance.state.doc.nodeAt(target.pos);
+              if (existing) {
+                editorInstance
+                  .chain()
+                  .focus()
+                  .deleteRange({ from: target.pos, to: target.pos + existing.nodeSize })
+                  .insertContentAt(target.pos, [nodeJson, { type: 'paragraph' }])
+                  .run();
+              } else {
+                editorInstance.chain().focus().insertContent([nodeJson, { type: 'paragraph' }]).run();
+              }
+              target = null; // Insert subsequent images cleanly right after
+            } else {
+              // Follow pasted image with an empty paragraph so consecutive Ctrl+V pastes never overwrite the selected image
+              const curSel = editorInstance.state.selection;
+              const insertPos = curSel.node?.type?.name === 'noteImage' ? curSel.to : curSel.to;
               editorInstance
                 .chain()
                 .focus()
-                .deleteRange({ from: target.pos, to: target.pos + existing.nodeSize })
-                .insertContentAt(target.pos, nodeJson)
+                .insertContentAt(insertPos, [nodeJson, { type: 'paragraph' }])
                 .run();
-            } else {
-              editorInstance.chain().focus().insertContent(nodeJson).run();
             }
-          } else {
-            editorInstance.chain().focus().insertContent(nodeJson).run();
+            anySaved = true;
+          } catch (err) {
+            anyFailed = true;
+            onShowToast?.(err?.message || 'Failed to save image');
           }
-          onShowToast?.('Image saved offline');
-          scheduleSave(editorInstance);
-        } catch (err) {
-          onShowToast?.(err?.message || 'Could not insert image');
         }
+        if (anySaved) {
+          onShowToast?.(anyFailed ? 'Some images could not be saved' : 'Image saved offline');
+          await commitSave(editorInstance.getJSON(), latestTitleRef.current);
+        }
+        if (anyFailed && !anySaved) {
+          setSaveState('error');
+          onShowToast?.('Could not save image — check format and size (≤ 10 MB)');
+        }
+      } finally {
+        setImageUploading(false);
       }
+      return anySaved;
     },
-    [onShowToast, scheduleSave]
+    [onShowToast, commitSave]
   );
 
   const editor = useEditor({
@@ -262,17 +297,14 @@ export default function NoteEditor({
         const activeTag = (document.activeElement?.tagName || '').toLowerCase();
         if (activeTag === 'input' || activeTag === 'textarea') return false;
 
+        // Synchronously capture image files BEFORE any async step clears DataTransfer
+        const capturedImages = captureClipboardImageFiles(cd);
         const html = cd.getData('text/html') || '';
         const md = cd.getData('text/markdown') || '';
         const plain = cd.getData('text/plain') || '';
-        const hasImgItem = Array.from(cd.items || []).some(
-          (it) => it.kind === 'file' && it.type?.startsWith('image/')
-        );
-        const hasImgFile = hasImgItem || Array.from(cd.files || []).some(
-          (f) => f.type?.startsWith('image/')
-        );
+        const hasImgFile = capturedImages.length > 0;
 
-        // If pure short single-line plain text (no HTML, no markdown, no images), let ProseMirror insert natively
+        // Pure short single-line plain text (no HTML, no markdown, no images): let ProseMirror insert natively
         if (!html && !md && !hasImgFile && plain && !plain.includes('\n') && !/[$#*`\[\]|\\<>]/.test(plain)) {
           return false;
         }
@@ -283,12 +315,23 @@ export default function NoteEditor({
             ? { pos: sel.from, action: 'replace' }
             : null;
 
-        // WebKitGTK/Wayland fallback: when clipboardData is completely empty on Ctrl+V, ask local desktop server for PNG
+        const tryAsyncImageFallbacks = async () => {
+          // Priority 3: Asynchronous Clipboard API (explicit user-initiated paste only)
+          const asyncImgs = await readAsyncClipboardImages();
+          if (asyncImgs.length) return asyncImgs;
+          // Priority 4: Trusted local authenticated desktop clipboard helper (Wayland/WebKitGTK)
+          const desktopImg = await fetchDesktopClipboardImage();
+          return desktopImg ? [desktopImg] : [];
+        };
+
+        // When clipboardData is completely empty on Ctrl+V (common on WebKitGTK/Wayland image paste)
         if (!html && !md && !plain && !hasImgFile) {
           event.preventDefault();
-          fetchDesktopClipboardImage().then(async (imgFile) => {
-            if (imgFile && ed && !ed.isDestroyed) {
-              await insertImageFiles(ed, [imgFile], replaceTarget);
+          tryAsyncImageFallbacks().then(async (imgs) => {
+            if (imgs.length && ed && !ed.isDestroyed) {
+              await insertImageFiles(ed, imgs, replaceTarget);
+            } else {
+              onShowToast?.('No image or text found in clipboard');
             }
           });
           return true;
@@ -297,34 +340,60 @@ export default function NoteEditor({
         event.preventDefault();
         parseClipboardToTiptapNodes(cd, {
           noteId: latestNoteRef.current.id,
-          persistImages: true
+          persistImages: true,
+          imageFiles: capturedImages
         })
           .then(async (result) => {
             if (!ed || ed.isDestroyed) return;
             if (result.kind === 'images' && result.files?.length) {
               await insertImageFiles(ed, result.files, replaceTarget);
-            } else if (result.nodes?.length) {
-              if (replaceTarget && result.nodes.length === 1 && result.nodes[0].type === 'noteImage') {
+              return;
+            }
+
+            let nodes = result.nodes || [];
+            // If HTML produced ONLY placeholder(s), try Priority 3 (Clipboard API) and Priority 4 (desktop wl-paste)
+            if (nodes.length > 0 && nodes.every((n) => n.type === 'diagramPlaceholder')) {
+              const recovered = await tryAsyncImageFallbacks();
+              if (recovered.length) {
+                await insertImageFiles(ed, recovered, replaceTarget);
+                return;
+              }
+            } else if (result.placeholderCount > 0) {
+              // Mixed HTML: try matching unresolved placeholder(s) cleanly without discarding surrounding text
+              const recovered = await tryAsyncImageFallbacks();
+              if (recovered.length === result.placeholderCount) {
+                const filled = await replacePlaceholdersWithSavedImages(nodes, recovered, {
+                  noteId: latestNoteRef.current.id
+                });
+                nodes = filled.nodes;
+              }
+            }
+
+            if (nodes.length > 0) {
+              if (replaceTarget && nodes.length === 1 && nodes[0].type === 'noteImage') {
                 const existing = ed.state.doc.nodeAt(replaceTarget.pos);
                 if (existing) {
                   ed.chain()
                     .focus()
                     .deleteRange({ from: replaceTarget.pos, to: replaceTarget.pos + existing.nodeSize })
-                    .insertContentAt(replaceTarget.pos, result.nodes[0])
+                    .insertContentAt(replaceTarget.pos, nodes[0])
                     .run();
                 } else {
-                  ed.chain().focus().insertContent(result.nodes).run();
+                  ed.chain().focus().insertContent(nodes).run();
                 }
               } else {
-                ed.chain().focus().insertContent(result.nodes).run();
+                ed.chain().focus().insertContent(nodes).run();
               }
-              if (result.kind === 'html') onShowToast?.('Pasted formatted content');
-              else if (result.kind === 'markdown') onShowToast?.('Converted Markdown paste');
+              if (result.kind === 'html' && !nodes.every((n) => n.type === 'diagramPlaceholder')) {
+                onShowToast?.('Pasted formatted content');
+              } else if (result.kind === 'markdown') {
+                onShowToast?.('Converted Markdown paste');
+              }
               scheduleSave(ed);
             } else {
-              const fallbackImg = await fetchDesktopClipboardImage();
-              if (fallbackImg && ed && !ed.isDestroyed) {
-                await insertImageFiles(ed, [fallbackImg], replaceTarget);
+              const fallbackImgs = await tryAsyncImageFallbacks();
+              if (fallbackImgs.length && ed && !ed.isDestroyed) {
+                await insertImageFiles(ed, fallbackImgs, replaceTarget);
               }
             }
           })
@@ -384,31 +453,18 @@ export default function NoteEditor({
       },
       pasteClipboardAtPos: async (pos) => {
         const target = typeof pos === 'number' ? { pos, action: 'replace' } : null;
+        // Try browser async clipboard first, then trusted local desktop Wayland/X11 clipboard helper
+        const asyncImgs = await readAsyncClipboardImages();
+        if (asyncImgs.length && editor && !editor.isDestroyed) {
+          await insertImageFiles(editor, asyncImgs, target);
+          return;
+        }
         const desktopFile = await fetchDesktopClipboardImage();
         if (desktopFile && editor && !editor.isDestroyed) {
           await insertImageFiles(editor, [desktopFile], target);
           return;
         }
-        if (navigator.clipboard?.read) {
-          try {
-            const items = await navigator.clipboard.read();
-            const files = [];
-            for (const item of items) {
-              const imgType = item.types.find((t) => t.startsWith('image/'));
-              if (imgType) {
-                const blob = await item.getType(imgType);
-                files.push(new File([blob], `screenshot-${Date.now()}.png`, { type: imgType }));
-              }
-            }
-            if (files.length && editor && !editor.isDestroyed) {
-              await insertImageFiles(editor, files, target);
-              return;
-            }
-          } catch {
-            // Permission denied or empty clipboard
-          }
-        }
-        onShowToast?.('No image in clipboard — copy a screenshot or click Insert image');
+        onShowToast?.('No image in clipboard — copy an image or click Upload');
       }
     };
   }, [editor]);
@@ -673,8 +729,12 @@ export default function NoteEditor({
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '2px', flexShrink: 0 }}>
-          <span className="note-save-pill">
-            {saveState === 'saving'
+          <span className="note-save-pill" style={saveState === 'error' ? { color: 'var(--danger)' } : undefined}>
+            {imageUploading
+              ? 'Saving image…'
+              : saveState === 'error'
+              ? 'Save failed'
+              : saveState === 'saving'
               ? 'Saving…'
               : saveState === 'unsaved'
               ? 'Editing'

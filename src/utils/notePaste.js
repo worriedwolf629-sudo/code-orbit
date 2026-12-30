@@ -4,8 +4,40 @@ import { detectLanguage, normalizeLanguage } from './languageDetect';
 import {
   saveImageFromDataUrl,
   tryPersistExternalImage,
-  saveSanitizedSvgAsPng
+  saveSanitizedSvgAsPng,
+  decodeSvgDataUrl,
+  sanitizeSvgMarkup,
+  saveAttachmentOrSvg
 } from './noteAttachments';
+
+function logPasteDebug(label, info = {}) {
+  try {
+    if (typeof import.meta !== 'undefined' && import.meta.env?.DEV) {
+      console.debug(`[CodeOrbit Paste] ${label}`, info);
+    }
+  } catch {
+    // ignore in non-Vite runtimes
+  }
+}
+
+export function captureClipboardImageFiles(clipboardData) {
+  if (!clipboardData) return [];
+  const files = [];
+  if (clipboardData.items) {
+    for (const item of clipboardData.items) {
+      if (item.kind === 'file' && item.type?.toLowerCase().startsWith('image/')) {
+        const f = item.getAsFile?.();
+        if (f) files.push(f);
+      }
+    }
+  }
+  if (files.length === 0 && clipboardData.files) {
+    for (const f of clipboardData.files) {
+      if (f.type?.toLowerCase().startsWith('image/')) files.push(f);
+    }
+  }
+  return files;
+}
 
 const SAFE_PROTOCOLS = /^(https?:|mailto:)/i;
 
@@ -389,20 +421,28 @@ async function convertImageElement(el, caption = '', { noteId = '', persistImage
   const src = el.getAttribute('src') || '';
   const alt = el.getAttribute('alt') || '';
   if (!persistImages || !src) {
+    logPasteDebug('placeholder', { reason: !persistImages ? 'persist_disabled' : 'empty_img_src' });
     return {
       type: 'diagramPlaceholder',
-      attrs: { label: caption || alt || 'Insert diagram or paste screenshot' }
+      attrs: { label: caption || alt || 'Insert diagram or paste image' }
     };
   }
 
   let saved = null;
-  if (src.startsWith('data:image/')) {
+  if (/^data:image\/svg\+xml/i.test(src)) {
+    const rawSvg = decodeSvgDataUrl(src);
+    const safeSvg = rawSvg ? sanitizeSvgMarkup(rawSvg) : '';
+    if (safeSvg) {
+      saved = await saveSanitizedSvgAsPng(safeSvg, { noteId, filename: alt || 'pasted-diagram' });
+    }
+  } else if (/^data:image\//i.test(src)) {
     saved = await saveImageFromDataUrl(src, { noteId, filename: alt || 'pasted-diagram' });
   } else if (/^https?:\/\//i.test(src)) {
     saved = await tryPersistExternalImage(src, { noteId });
   }
 
   if (saved) {
+    logPasteDebug('img_saved', { mime: saved.mimeType, size: saved.size });
     return {
       type: 'noteImage',
       attrs: {
@@ -414,10 +454,16 @@ async function convertImageElement(el, caption = '', { noteId = '', persistImage
     };
   }
 
+  const reason = /^blob:/i.test(src)
+    ? 'expiring_blob_url'
+    : /^https?:/i.test(src)
+    ? 'external_url_fetch_failed'
+    : 'unsupported_img_src';
+  logPasteDebug('placeholder', { reason });
   return {
     type: 'diagramPlaceholder',
     attrs: {
-      label: caption || alt || 'Insert diagram or paste screenshot'
+      label: caption || alt || 'Insert diagram or paste image'
     }
   };
 }
@@ -859,26 +905,86 @@ export function plainTextToTiptapNodes(rawText) {
   });
 }
 
+function countPlaceholders(nodes = []) {
+  let count = 0;
+  const walk = (n) => {
+    if (!n || typeof n !== 'object') return;
+    if (n.type === 'diagramPlaceholder') count += 1;
+    if (Array.isArray(n.content)) n.content.forEach(walk);
+  };
+  nodes.forEach(walk);
+  return count;
+}
+
+export async function replacePlaceholdersWithSavedImages(nodes, imageItems, opts = {}) {
+  if (!Array.isArray(nodes) || !imageItems?.length) return { nodes, replaced: 0 };
+  const totalPh = countPlaceholders(nodes);
+  // Only auto-match when placeholder count matches available images 1-to-1 (never guess unrelated pairings)
+  if (totalPh === 0 || totalPh !== imageItems.length) {
+    return { nodes, replaced: 0 };
+  }
+  let idx = 0;
+  let replaced = 0;
+  const walkReplace = async (node) => {
+    if (!node || typeof node !== 'object') return node;
+    if (node.type === 'diagramPlaceholder' && idx < imageItems.length) {
+      const item = imageItems[idx++];
+      try {
+        const saved = await saveAttachmentOrSvg(item, {
+          noteId: opts.noteId || '',
+          filename: node.attrs?.label || 'pasted-diagram'
+        });
+        if (saved) {
+          replaced += 1;
+          return {
+            type: 'noteImage',
+            attrs: {
+              attachmentId: saved.id,
+              alt: node.attrs?.label || 'Diagram',
+              caption: '',
+              widthPercent: 100
+            }
+          };
+        }
+      } catch (err) {
+        logPasteDebug('placeholder_replace_failed', { error: err?.message });
+      }
+      return node;
+    }
+    if (Array.isArray(node.content)) {
+      const nextContent = [];
+      for (const child of node.content) {
+        nextContent.push(await walkReplace(child));
+      }
+      return { ...node, content: nextContent };
+    }
+    return node;
+  };
+  const nextNodes = [];
+  for (const n of nodes) nextNodes.push(await walkReplace(n));
+  return { nodes: nextNodes, replaced };
+}
+
 export async function parseClipboardToTiptapNodes(clipboardData, opts = {}) {
-  if (!clipboardData) return { kind: 'empty', nodes: [] };
+  if (!clipboardData) return { kind: 'empty', nodes: [], placeholderCount: 0 };
 
   const html = clipboardData.getData?.('text/html') || '';
   const md = clipboardData.getData?.('text/markdown') || '';
   const plain = clipboardData.getData?.('text/plain') || '';
-  const imageFiles = [];
-  if (clipboardData.items) {
-    for (const item of clipboardData.items) {
-      if (item.kind === 'file' && item.type?.startsWith('image/')) {
-        const f = item.getAsFile?.();
-        if (f) imageFiles.push(f);
-      }
-    }
-  }
-  if (imageFiles.length === 0 && clipboardData.files) {
-    for (const f of clipboardData.files) {
-      if (f.type?.startsWith('image/')) imageFiles.push(f);
-    }
-  }
+  const imageFiles = Array.isArray(opts.imageFiles)
+    ? opts.imageFiles
+    : captureClipboardImageFiles(clipboardData);
+
+  const itemKinds = Array.from(clipboardData.items || []).map((it) => `${it.kind}:${it.type}`);
+  logPasteDebug('inspect', {
+    types: Array.from(clipboardData.types || []),
+    itemKinds,
+    imageFilesCount: imageFiles.length,
+    imageMimes: imageFiles.map((f) => ({ type: f.type, size: f.size })),
+    hasHtml: Boolean(html.trim()),
+    hasMd: Boolean(md.trim()),
+    plainLen: plain.length
+  });
 
   // Strip <head>, <style>, <script>, <title> before checking if HTML carries real prose
   const htmlStripped = html
@@ -888,43 +994,74 @@ export async function parseClipboardToTiptapNodes(clipboardData, opts = {}) {
     .trim();
   const plainTrim = plain.trim();
   const plainIsJustUrl = /^https?:\/\/\S+$/i.test(plainTrim);
+  const plainIsShortAlt = plainTrim.length > 0 && plainTrim.length <= 140 && !plainTrim.includes('\n');
 
-  // Case 1: Image files present with no real surrounding prose (covers Brave/Chrome/WebKit Copy Image & screenshots)
-  if (imageFiles.length > 0 && (!html.trim() || (!htmlStripped && (!plainTrim || plainIsJustUrl)))) {
-    return { kind: 'images', files: imageFiles, nodes: [] };
+  // Priority 1: Direct standalone image copy (Brave/Chrome/WebKit Copy image & screenshots)
+  if (
+    imageFiles.length > 0 &&
+    (!html.trim() ||
+      (!htmlStripped && (!plainTrim || plainIsJustUrl || plainIsShortAlt)) ||
+      (htmlStripped.length < 120 && /<img\b/i.test(html) && !/<(p|li|h[1-6]|table|pre)\b/i.test(html)))
+  ) {
+    logPasteDebug('branch', { selected: 'priority1_binary_images', count: imageFiles.length });
+    return { kind: 'images', files: imageFiles, nodes: [], placeholderCount: 0 };
   }
 
-  // Case 2: Raw standalone <svg> copied as text/plain
+  // Standalone raw <svg> copied as text/plain
   if (!html.trim() && /^<svg[\s>][\s\S]*<\/svg>$/i.test(plainTrim)) {
     const nodes = await htmlToTiptapNodes(plainTrim, opts);
-    if (nodes.length > 0) return { kind: 'html', nodes };
-  }
-
-  // Case 2: Rich HTML (ChatGPT web copy, docs, Notion) — NEVER also insert text/plain
-  if (html.trim()) {
-    const nodes = await htmlToTiptapNodes(html, opts);
     if (nodes.length > 0) {
-      return { kind: 'html', nodes };
+      logPasteDebug('branch', { selected: 'standalone_svg_plain' });
+      return { kind: 'html', nodes, placeholderCount: countPlaceholders(nodes) };
     }
   }
 
-  // Case 3: Explicit text/markdown clipboard flavor
+  // Priority 2: Rich HTML (ChatGPT web copy, docs, Notion) — NEVER also insert text/plain
+  if (html.trim()) {
+    let nodes = await htmlToTiptapNodes(html, opts);
+    const phCount = countPlaceholders(nodes);
+    // If HTML yielded ONLY placeholder(s) and we have binary imageFiles, prefer real binary images!
+    if (imageFiles.length > 0 && nodes.length > 0 && nodes.every((n) => n.type === 'diagramPlaceholder')) {
+      logPasteDebug('branch', { selected: 'priority1_override_placeholder_only', count: imageFiles.length });
+      return { kind: 'images', files: imageFiles, nodes: [], placeholderCount: 0 };
+    }
+    // Mixed HTML with exact 1-to-1 matching binary imageFiles -> replace placeholders in place
+    if (imageFiles.length > 0 && phCount === imageFiles.length) {
+      const filled = await replacePlaceholdersWithSavedImages(nodes, imageFiles, opts);
+      nodes = filled.nodes;
+      logPasteDebug('branch', { selected: 'mixed_html_filled_placeholders', replaced: filled.replaced });
+      return { kind: 'html', nodes, placeholderCount: countPlaceholders(nodes) };
+    }
+    if (nodes.length > 0) {
+      logPasteDebug('branch', { selected: 'priority2_html', placeholderCount: phCount });
+      return { kind: 'html', nodes, placeholderCount: phCount };
+    }
+  }
+
+  // Explicit text/markdown clipboard flavor
   if (md.trim()) {
     const nodes = markdownToTiptapNodes(md);
-    if (nodes.length > 0) return { kind: 'markdown', nodes };
+    if (nodes.length > 0) {
+      logPasteDebug('branch', { selected: 'markdown_flavor' });
+      return { kind: 'markdown', nodes, placeholderCount: 0 };
+    }
   }
 
-  // Case 4: Smart Markdown detection inside text/plain (strictly avoids raw source code!)
+  // Smart Markdown detection inside text/plain (strictly avoids raw source code!)
   if (plain.trim() && isLikelyMarkdown(plain)) {
     const nodes = markdownToTiptapNodes(plain);
-    if (nodes.length > 0) return { kind: 'markdown', nodes };
+    if (nodes.length > 0) {
+      logPasteDebug('branch', { selected: 'markdown_detected' });
+      return { kind: 'markdown', nodes, placeholderCount: 0 };
+    }
   }
 
-  // Case 5: Image files accompanied by fallback text URL
+  // Fallback image files if accompanied by non-prose text
   if (imageFiles.length > 0) {
-    return { kind: 'images', files: imageFiles, nodes: [] };
+    logPasteDebug('branch', { selected: 'fallback_binary_images', count: imageFiles.length });
+    return { kind: 'images', files: imageFiles, nodes: [], placeholderCount: 0 };
   }
 
-  // Case 6: Plain text
-  return { kind: 'plain', nodes: plainTextToTiptapNodes(plain) };
+  logPasteDebug('branch', { selected: 'plain_text' });
+  return { kind: 'plain', nodes: plainTextToTiptapNodes(plain), placeholderCount: 0 };
 }

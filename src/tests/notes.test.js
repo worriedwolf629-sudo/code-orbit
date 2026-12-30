@@ -6,8 +6,10 @@ import {
   splitInlineMath,
   isSafeHref,
   preprocessAndSanitizeHtml,
-  parseClipboardToTiptapNodes
+  parseClipboardToTiptapNodes,
+  captureClipboardImageFiles
 } from '../utils/notePaste';
+import { decodeSvgDataUrl } from '../utils/noteAttachments';
 import {
   validateOrRepairNote,
   validateOrRepairNoteSubject,
@@ -155,6 +157,38 @@ flowchart LR
     expect(res.kind).toBe('images');
     expect(res.files).toHaveLength(1);
     expect(res.files[0].name).toBe('diagram.png');
+  });
+
+  it('prefers binary image when ChatGPT Copy image includes <img> wrapper and short alt text', async () => {
+    const fakePng = new File([new Uint8Array([137, 80, 78, 71])], 'war-hazard.png', { type: 'image/png' });
+    const cd = {
+      types: ['text/html', 'text/plain', 'Files'],
+      getData: (t) => {
+        if (t === 'text/html') return '<div class="relative"><img src="https://chatgpt.com/backend-api/estuary/content?id=123" alt="WAR pipeline diagram" /></div>';
+        if (t === 'text/plain') return 'WAR pipeline diagram';
+        return '';
+      },
+      items: [{ kind: 'file', type: 'image/png', getAsFile: () => fakePng }],
+      files: [fakePng]
+    };
+    const res = await parseClipboardToTiptapNodes(cd, { imageFiles: captureClipboardImageFiles(cd) });
+    expect(res.kind).toBe('images');
+    expect(res.files[0].name).toBe('war-hazard.png');
+  });
+
+  it('supports image/avif validation and SVG data URL decoding', () => {
+    expect(validateImageFile({ type: 'image/avif', size: 4096 }).ok).toBe(true);
+    const svg = '<svg viewBox="0 0 100 50"><rect width="100" height="50"/></svg>';
+    const b64 = btoa(svg);
+    expect(decodeSvgDataUrl(`data:image/svg+xml;base64,${b64}`)).toBe(svg);
+    expect(decodeSvgDataUrl(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`)).toBe(svg);
+  });
+
+  it('captures image files from clipboardData.files when items is empty (WebKit fallback)', () => {
+    const fakeWebp = new File([new Uint8Array([82, 73, 70, 70])], 'chart.webp', { type: 'image/webp' });
+    const files = captureClipboardImageFiles({ items: [], files: [fakeWebp] });
+    expect(files).toHaveLength(1);
+    expect(files[0].type).toBe('image/webp');
   });
 });
 

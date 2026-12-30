@@ -398,7 +398,7 @@ export const NoteImage = Node.create({
 
 function DiagramPlaceholderView({ node, editor, deleteNode, getPos }) {
   const isEditable = useNoteEditable(editor);
-  const label = node.attrs.label || 'Insert diagram or paste screenshot';
+  const label = node.attrs.label || 'Insert diagram or paste image';
 
   const handleInsert = () => {
     const handler = editor?.storage?.noteHandlers?.pickImageForPos;
@@ -412,20 +412,32 @@ function DiagramPlaceholderView({ node, editor, deleteNode, getPos }) {
     handler?.(pos);
   };
 
+  const selectSelf = (e) => {
+    if (!isEditable || e.target?.closest?.('button')) return;
+    const pos = typeof getPos === 'function' ? getPos() : null;
+    if (typeof pos === 'number') {
+      editor?.commands?.setNodeSelection(pos);
+    }
+  };
+
   return (
-    <NodeViewWrapper className="note-diagram-placeholder" contentEditable={false}>
+    <NodeViewWrapper
+      className="note-diagram-placeholder"
+      contentEditable={false}
+      onClick={selectSelf}
+    >
       <div className="note-diagram-ph-inner">
         <ImagePlus size={20} color="var(--accent)" />
         <div style={{ minWidth: 0, flex: 1 }}>
           <div className="note-diagram-ph-title">{label}</div>
           <div className="note-diagram-ph-sub">
-            Could not copy the diagram automatically. Paste a screenshot from clipboard or upload an image file here.
+            Could not copy this diagram automatically. Copy the image and click Paste image, or upload a file.
           </div>
         </div>
         {isEditable && (
           <div style={{ display: 'flex', gap: '6px', flexShrink: 0, flexWrap: 'wrap' }}>
             <button type="button" className="note-mini-btn is-accent" onClick={handlePaste}>
-              Paste screenshot
+              Paste image
             </button>
             <button type="button" className="note-mini-btn" style={{ borderColor: '#3A3D45', color: '#EDEDED' }} onClick={handleInsert}>
               Upload

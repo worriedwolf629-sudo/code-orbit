@@ -48,7 +48,15 @@ WEBKIT_CACHE_DIR = os.path.join(DATA_HOME, "webkit", "cache")
 DEFAULT_WWW_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "www")
 
 SAFE_ATTACHMENT_ID_RE = re.compile(r"^[A-Za-z0-9_-]{4,120}$")
-ALLOWED_ATTACHMENT_MIMES = {"image/png", "image/jpeg", "image/webp", "image/gif"}
+ALLOWED_ATTACHMENT_MIMES = {"image/png", "image/jpeg", "image/webp", "image/gif", "image/avif"}
+CLIPBOARD_IMAGE_PRIORITY = (
+    "image/png",
+    "image/jpeg",
+    "image/webp",
+    "image/gif",
+    "image/avif",
+    "image/svg+xml",
+)
 MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
 NOTE_TABLES = ("note_subjects", "note_chapters", "notes", "note_attachments")
 
@@ -862,30 +870,60 @@ def make_handler(state):
             if path == "/api/local-sync/clipboard-image":
                 if not self._require_auth(query):
                     return
-                png_bytes = None
+                img_bytes = None
+                img_mime = None
                 if shutil.which("wl-paste"):
                     try:
-                        out = subprocess.check_output(
-                            ["wl-paste", "--type", "image/png"],
+                        raw_types = subprocess.check_output(
+                            ["wl-paste", "--list-types"],
                             stderr=subprocess.DEVNULL,
-                            timeout=2.5,
-                        )
-                        if out.startswith(b"\x89PNG\r\n\x1a\n") and len(out) <= MAX_ATTACHMENT_BYTES:
-                            png_bytes = out
+                            timeout=2.0,
+                        ).decode("utf-8", "ignore")
+                        available = [t.strip().lower() for t in raw_types.splitlines() if t.strip()]
+                        for mime in CLIPBOARD_IMAGE_PRIORITY:
+                            if mime in available:
+                                out = subprocess.check_output(
+                                    ["wl-paste", "--type", mime],
+                                    stderr=subprocess.DEVNULL,
+                                    timeout=3.0,
+                                )
+                                if 0 < len(out) <= MAX_ATTACHMENT_BYTES:
+                                    # Verify basic signature for raster types
+                                    if mime == "image/png" and not out.startswith(b"\x89PNG\r\n\x1a\n"):
+                                        continue
+                                    if mime == "image/jpeg" and not out.startswith(b"\xff\xd8\xff"):
+                                        continue
+                                    if mime == "image/gif" and not out[:6] in (b"GIF87a", b"GIF89a"):
+                                        continue
+                                    if mime == "image/webp" and not (out[:4] == b"RIFF" and out[8:12] == b"WEBP"):
+                                        continue
+                                    img_bytes = out
+                                    img_mime = mime
+                                    break
                     except Exception:
-                        png_bytes = None
-                if png_bytes is None and shutil.which("xclip"):
+                        img_bytes = None
+                if img_bytes is None and shutil.which("xclip"):
                     try:
-                        out = subprocess.check_output(
-                            ["xclip", "-selection", "clipboard", "-t", "image/png", "-o"],
+                        raw_targets = subprocess.check_output(
+                            ["xclip", "-selection", "clipboard", "-o", "-t", "TARGETS"],
                             stderr=subprocess.DEVNULL,
-                            timeout=2.5,
-                        )
-                        if out.startswith(b"\x89PNG\r\n\x1a\n") and len(out) <= MAX_ATTACHMENT_BYTES:
-                            png_bytes = out
+                            timeout=2.0,
+                        ).decode("utf-8", "ignore")
+                        available = [t.strip().lower() for t in raw_targets.splitlines() if t.strip()]
+                        for mime in CLIPBOARD_IMAGE_PRIORITY:
+                            if mime in available:
+                                out = subprocess.check_output(
+                                    ["xclip", "-selection", "clipboard", "-t", mime, "-o"],
+                                    stderr=subprocess.DEVNULL,
+                                    timeout=3.0,
+                                )
+                                if 0 < len(out) <= MAX_ATTACHMENT_BYTES:
+                                    img_bytes = out
+                                    img_mime = mime
+                                    break
                     except Exception:
-                        png_bytes = None
-                if not png_bytes:
+                        img_bytes = None
+                if not img_bytes or not img_mime:
                     self.send_response(204)
                     self._send_cors()
                     self.send_header("Content-Length", "0")
@@ -893,11 +931,12 @@ def make_handler(state):
                     return
                 self.send_response(200)
                 self._send_cors()
-                self.send_header("Content-Type", "image/png")
-                self.send_header("Content-Length", str(len(png_bytes)))
+                self.send_header("Content-Type", img_mime)
+                self.send_header("Content-Length", str(len(img_bytes)))
+                self.send_header("X-Content-Type-Options", "nosniff")
                 self.send_header("Cache-Control", "no-store")
                 self.end_headers()
-                self.wfile.write(png_bytes)
+                self.wfile.write(img_bytes)
                 return
 
             if path.startswith("/api/local-sync/attachments/"):
@@ -935,30 +974,60 @@ def make_handler(state):
             if path == "/api/local-sync/clipboard-image":
                 if not self._require_auth(query):
                     return
-                png_bytes = None
+                img_bytes = None
+                img_mime = None
                 if shutil.which("wl-paste"):
                     try:
-                        out = subprocess.check_output(
-                            ["wl-paste", "--type", "image/png"],
+                        raw_types = subprocess.check_output(
+                            ["wl-paste", "--list-types"],
                             stderr=subprocess.DEVNULL,
-                            timeout=2.5,
-                        )
-                        if out.startswith(b"\x89PNG\r\n\x1a\n") and len(out) <= MAX_ATTACHMENT_BYTES:
-                            png_bytes = out
+                            timeout=2.0,
+                        ).decode("utf-8", "ignore")
+                        available = [t.strip().lower() for t in raw_types.splitlines() if t.strip()]
+                        for mime in CLIPBOARD_IMAGE_PRIORITY:
+                            if mime in available:
+                                out = subprocess.check_output(
+                                    ["wl-paste", "--type", mime],
+                                    stderr=subprocess.DEVNULL,
+                                    timeout=3.0,
+                                )
+                                if 0 < len(out) <= MAX_ATTACHMENT_BYTES:
+                                    # Verify basic signature for raster types
+                                    if mime == "image/png" and not out.startswith(b"\x89PNG\r\n\x1a\n"):
+                                        continue
+                                    if mime == "image/jpeg" and not out.startswith(b"\xff\xd8\xff"):
+                                        continue
+                                    if mime == "image/gif" and not out[:6] in (b"GIF87a", b"GIF89a"):
+                                        continue
+                                    if mime == "image/webp" and not (out[:4] == b"RIFF" and out[8:12] == b"WEBP"):
+                                        continue
+                                    img_bytes = out
+                                    img_mime = mime
+                                    break
                     except Exception:
-                        png_bytes = None
-                if png_bytes is None and shutil.which("xclip"):
+                        img_bytes = None
+                if img_bytes is None and shutil.which("xclip"):
                     try:
-                        out = subprocess.check_output(
-                            ["xclip", "-selection", "clipboard", "-t", "image/png", "-o"],
+                        raw_targets = subprocess.check_output(
+                            ["xclip", "-selection", "clipboard", "-o", "-t", "TARGETS"],
                             stderr=subprocess.DEVNULL,
-                            timeout=2.5,
-                        )
-                        if out.startswith(b"\x89PNG\r\n\x1a\n") and len(out) <= MAX_ATTACHMENT_BYTES:
-                            png_bytes = out
+                            timeout=2.0,
+                        ).decode("utf-8", "ignore")
+                        available = [t.strip().lower() for t in raw_targets.splitlines() if t.strip()]
+                        for mime in CLIPBOARD_IMAGE_PRIORITY:
+                            if mime in available:
+                                out = subprocess.check_output(
+                                    ["xclip", "-selection", "clipboard", "-t", mime, "-o"],
+                                    stderr=subprocess.DEVNULL,
+                                    timeout=3.0,
+                                )
+                                if 0 < len(out) <= MAX_ATTACHMENT_BYTES:
+                                    img_bytes = out
+                                    img_mime = mime
+                                    break
                     except Exception:
-                        png_bytes = None
-                if not png_bytes:
+                        img_bytes = None
+                if not img_bytes or not img_mime:
                     self.send_response(204)
                     self._send_cors()
                     self.send_header("Content-Length", "0")
@@ -966,11 +1035,12 @@ def make_handler(state):
                     return
                 self.send_response(200)
                 self._send_cors()
-                self.send_header("Content-Type", "image/png")
-                self.send_header("Content-Length", str(len(png_bytes)))
+                self.send_header("Content-Type", img_mime)
+                self.send_header("Content-Length", str(len(img_bytes)))
+                self.send_header("X-Content-Type-Options", "nosniff")
                 self.send_header("Cache-Control", "no-store")
                 self.end_headers()
-                self.wfile.write(png_bytes)
+                self.wfile.write(img_bytes)
                 return
 
             if path.startswith("/api/local-sync/attachments/"):

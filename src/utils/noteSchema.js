@@ -4,7 +4,8 @@ export const ALLOWED_IMAGE_MIMES = new Set([
   'image/png',
   'image/jpeg',
   'image/webp',
-  'image/gif'
+  'image/gif',
+  'image/avif'
 ]);
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024; // 10 MB
 
