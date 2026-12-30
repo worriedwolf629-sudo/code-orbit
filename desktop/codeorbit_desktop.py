@@ -18,6 +18,7 @@ import json
 import mimetypes
 import os
 import queue
+import re
 import secrets
 import shutil
 import signal
@@ -40,9 +41,15 @@ DATA_HOME = os.environ.get("CODEORBIT_DATA_DIR") or os.path.join(
 )
 CONFIG_PATH = os.path.join(DATA_HOME, "config.json")
 DB_PATH = os.path.join(DATA_HOME, "vault.db")
+ATTACHMENTS_DIR = os.path.join(DATA_HOME, "attachments")
 WEBKIT_DATA_DIR = os.path.join(DATA_HOME, "webkit", "data")
 WEBKIT_CACHE_DIR = os.path.join(DATA_HOME, "webkit", "cache")
 DEFAULT_WWW_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "www")
+
+SAFE_ATTACHMENT_ID_RE = re.compile(r"^[A-Za-z0-9_-]{4,120}$")
+ALLOWED_ATTACHMENT_MIMES = {"image/png", "image/jpeg", "image/webp", "image/gif"}
+MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
+NOTE_TABLES = ("note_subjects", "note_chapters", "notes", "note_attachments")
 
 # Register modern web MIME types cleanly
 mimetypes.add_type("application/javascript", ".js")
@@ -56,6 +63,7 @@ mimetypes.add_type("application/manifest+json", ".webmanifest")
 
 def ensure_dirs():
     os.makedirs(DATA_HOME, mode=0o700, exist_ok=True)
+    os.makedirs(ATTACHMENTS_DIR, mode=0o700, exist_ok=True)
     os.makedirs(WEBKIT_DATA_DIR, mode=0o700, exist_ok=True)
     os.makedirs(WEBKIT_CACHE_DIR, mode=0o700, exist_ok=True)
 
@@ -210,6 +218,34 @@ class VaultStore:
                         key TEXT PRIMARY KEY,
                         value TEXT NOT NULL
                     );
+                    CREATE TABLE IF NOT EXISTS note_subjects (
+                        id TEXT PRIMARY KEY,
+                        updated_at TEXT NOT NULL,
+                        updated_ms INTEGER NOT NULL,
+                        deleted_at TEXT,
+                        payload_json TEXT NOT NULL
+                    );
+                    CREATE TABLE IF NOT EXISTS note_chapters (
+                        id TEXT PRIMARY KEY,
+                        updated_at TEXT NOT NULL,
+                        updated_ms INTEGER NOT NULL,
+                        deleted_at TEXT,
+                        payload_json TEXT NOT NULL
+                    );
+                    CREATE TABLE IF NOT EXISTS notes (
+                        id TEXT PRIMARY KEY,
+                        updated_at TEXT NOT NULL,
+                        updated_ms INTEGER NOT NULL,
+                        deleted_at TEXT,
+                        payload_json TEXT NOT NULL
+                    );
+                    CREATE TABLE IF NOT EXISTS note_attachments (
+                        id TEXT PRIMARY KEY,
+                        updated_at TEXT NOT NULL,
+                        updated_ms INTEGER NOT NULL,
+                        deleted_at TEXT,
+                        payload_json TEXT NOT NULL
+                    );
                     """
                 )
                 row = conn.execute(
@@ -279,7 +315,7 @@ class VaultStore:
                 """,
                 (item_id, updated_at, updated_ms, deleted_at, payload_json),
             )
-        else:
+        elif table == "snippets":
             conn.execute(
                 """
                 INSERT OR REPLACE INTO snippets (id, subject_id, updated_at, updated_ms, deleted_at, payload_json)
@@ -294,14 +330,33 @@ class VaultStore:
                     payload_json,
                 ),
             )
+        elif table in NOTE_TABLES:
+            conn.execute(
+                f"""
+                INSERT OR REPLACE INTO {table} (id, updated_at, updated_ms, deleted_at, payload_json)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (item_id, updated_at, updated_ms, deleted_at, payload_json),
+            )
         return True
+
+    def _delete_attachment_file(self, att_id):
+        if not SAFE_ATTACHMENT_ID_RE.match(str(att_id)):
+            return
+        fpath = os.path.join(ATTACHMENTS_DIR, str(att_id))
+        try:
+            if os.path.isfile(fpath):
+                os.remove(fpath)
+        except OSError:
+            pass
 
     def _apply_hard_delete(self, conn, entry):
         if not isinstance(entry, dict):
             return False
         table = entry.get("table")
         item_id = entry.get("id")
-        if table not in ("subjects", "snippets") or not item_id:
+        valid_tables = ("subjects", "snippets") + NOTE_TABLES
+        if table not in valid_tables or not item_id:
             return False
         item_id = str(item_id)
         deleted_at = str(entry.get("deleted_at") or iso_now())
@@ -314,6 +369,8 @@ class VaultStore:
         if existing is not None and existing[0] <= deleted_ms:
             conn.execute(f"DELETE FROM {table} WHERE id = ?", (item_id,))
             changed = True
+            if table == "note_attachments":
+                self._delete_attachment_file(item_id)
 
         hd = conn.execute(
             "SELECT deleted_ms FROM hard_deletes WHERE table_name = ? AND item_id = ?",
@@ -329,6 +386,167 @@ class VaultStore:
             )
             changed = True
         return changed
+
+    def _read_all_notes_locked(self, conn):
+        result = {}
+        for tbl in NOTE_TABLES:
+            result[tbl] = [
+                json.loads(r[0])
+                for r in conn.execute(f"SELECT payload_json FROM {tbl}").fetchall()
+            ]
+        # Attach hasFile flag so clients know whether binary blob is available on disk
+        for att in result["note_attachments"]:
+            aid = str(att.get("id") or "")
+            att["hasFile"] = bool(
+                SAFE_ATTACHMENT_ID_RE.match(aid)
+                and os.path.isfile(os.path.join(ATTACHMENTS_DIR, aid))
+            )
+        hard_deletes = [
+            {"table": r[0], "id": r[1], "deleted_at": r[2]}
+            for r in conn.execute(
+                "SELECT table_name, item_id, deleted_at FROM hard_deletes WHERE table_name IN ('note_subjects','note_chapters','notes','note_attachments')"
+            ).fetchall()
+        ]
+        result["hardDeletes"] = hard_deletes
+        return result
+
+    def notes_sync(
+        self,
+        note_subjects,
+        note_chapters,
+        notes,
+        note_attachments,
+        incoming_hard_deletes,
+    ):
+        with self.write_lock:
+            conn = self._connect()
+            changed = False
+            try:
+                conn.execute("BEGIN IMMEDIATE")
+                for entry in incoming_hard_deletes or []:
+                    if self._apply_hard_delete(conn, entry):
+                        changed = True
+                for item in note_subjects or []:
+                    if self._merge_item(conn, "note_subjects", item):
+                        changed = True
+                for item in note_chapters or []:
+                    if self._merge_item(conn, "note_chapters", item):
+                        changed = True
+                for item in notes or []:
+                    if self._merge_item(conn, "notes", item):
+                        changed = True
+                for item in note_attachments or []:
+                    if not isinstance(item, dict) or not item.get("id"):
+                        continue
+                    # Never store base64 blobs inside SQLite JSON metadata
+                    clean_meta = {
+                        k: v for k, v in item.items() if k not in ("blob", "dataUrl", "base64", "hasFile")
+                    }
+                    if self._merge_item(conn, "note_attachments", clean_meta):
+                        changed = True
+                if changed:
+                    self.rev += 1
+                    conn.execute(
+                        "INSERT OR REPLACE INTO meta (key, value) VALUES ('rev', ?)",
+                        (str(self.rev),),
+                    )
+                merged = self._read_all_notes_locked(conn)
+                conn.execute("COMMIT")
+            except Exception:
+                try:
+                    conn.execute("ROLLBACK")
+                except Exception:
+                    pass
+                raise
+            finally:
+                conn.close()
+            return {
+                "changed": changed,
+                "rev": self.rev,
+                "serverTime": iso_now(),
+                "noteSubjects": merged["note_subjects"],
+                "noteChapters": merged["note_chapters"],
+                "notes": merged["notes"],
+                "noteAttachments": merged["note_attachments"],
+                "hardDeletes": merged["hardDeletes"],
+            }
+
+    def save_attachment_file(self, att_id, mime_type, data_bytes):
+        ensure_dirs()
+        fpath = os.path.join(ATTACHMENTS_DIR, att_id)
+        tmp = fpath + ".tmp"
+        with open(tmp, "wb") as f:
+            f.write(data_bytes)
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, fpath)
+        with self.write_lock:
+            conn = self._connect()
+            try:
+                conn.execute("BEGIN IMMEDIATE")
+                existing = conn.execute(
+                    "SELECT payload_json FROM note_attachments WHERE id = ?",
+                    (att_id,),
+                ).fetchone()
+                now = iso_now()
+                if existing:
+                    meta = json.loads(existing[0])
+                    meta["mimeType"] = mime_type
+                    meta["size"] = len(data_bytes)
+                else:
+                    meta = {
+                        "id": att_id,
+                        "mimeType": mime_type,
+                        "size": len(data_bytes),
+                        "created_at": now,
+                        "updated_at": now,
+                        "deleted_at": None,
+                    }
+                conn.execute(
+                    """
+                    INSERT OR REPLACE INTO note_attachments (id, updated_at, updated_ms, deleted_at, payload_json)
+                    VALUES (?, ?, ?, ?, ?)
+                    """,
+                    (
+                        att_id,
+                        str(meta.get("updated_at") or now),
+                        parse_ts_ms(meta.get("updated_at") or now),
+                        meta.get("deleted_at") or None,
+                        json.dumps(meta, sort_keys=True, ensure_ascii=False),
+                    ),
+                )
+                self.rev += 1
+                conn.execute(
+                    "INSERT OR REPLACE INTO meta (key, value) VALUES ('rev', ?)",
+                    (str(self.rev),),
+                )
+                conn.execute("COMMIT")
+                return self.rev
+            except Exception:
+                try:
+                    conn.execute("ROLLBACK")
+                except Exception:
+                    pass
+                raise
+            finally:
+                conn.close()
+
+    def get_attachment_info(self, att_id):
+        conn = self._connect()
+        try:
+            row = conn.execute(
+                "SELECT payload_json FROM note_attachments WHERE id = ?",
+                (att_id,),
+            ).fetchone()
+            meta = json.loads(row[0]) if row else {}
+            fpath = os.path.join(ATTACHMENTS_DIR, att_id)
+            if not os.path.isfile(fpath):
+                return None, None
+            mime = str(meta.get("mimeType") or "application/octet-stream")
+            if mime not in ALLOWED_ATTACHMENT_MIMES:
+                mime = "application/octet-stream"
+            return fpath, mime
+        finally:
+            conn.close()
 
     def _read_all_locked(self, conn):
         subjects = [
@@ -557,7 +775,7 @@ def make_handler(state):
 
         def _send_cors(self):
             self.send_header("Access-Control-Allow-Origin", "*")
-            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, OPTIONS")
             self.send_header(
                 "Access-Control-Allow-Headers", "Content-Type, Authorization"
             )
@@ -603,7 +821,7 @@ def make_handler(state):
             if path == "/api/local-sync/health":
                 self._send_json(
                     200,
-                    {"ok": True, "app": "codeorbit", "version": "1.5.0"},
+                    {"ok": True, "app": "codeorbit", "version": "2.1.0"},
                 )
                 return
 
@@ -640,7 +858,72 @@ def make_handler(state):
                 self._handle_sse()
                 return
 
+            if path.startswith("/api/local-sync/attachments/"):
+                if not self._require_auth(query):
+                    return
+                att_id = path.rsplit("/", 1)[-1].strip()
+                if not SAFE_ATTACHMENT_ID_RE.match(att_id):
+                    self._send_json(400, {"error": "Invalid attachment ID"})
+                    return
+                fpath, mime = state.store.get_attachment_info(att_id)
+                if not fpath:
+                    self._send_json(404, {"error": "Attachment not found"})
+                    return
+                try:
+                    with open(fpath, "rb") as f:
+                        data = f.read()
+                    self.send_response(200)
+                    self._send_cors()
+                    self.send_header("Content-Type", mime)
+                    self.send_header("Content-Length", str(len(data)))
+                    self.send_header("X-Content-Type-Options", "nosniff")
+                    self.send_header("Cache-Control", "private, max-age=31536000")
+                    self.end_headers()
+                    self.wfile.write(data)
+                except Exception as exc:
+                    self._send_json(500, {"error": str(exc)})
+                return
+
             self._serve_static(path)
+
+        def do_PUT(self):
+            parsed = urllib.parse.urlparse(self.path)
+            path = parsed.path
+            query = urllib.parse.parse_qs(parsed.query)
+            if path.startswith("/api/local-sync/attachments/"):
+                if not self._require_auth(query):
+                    return
+                att_id = path.rsplit("/", 1)[-1].strip()
+                if not SAFE_ATTACHMENT_ID_RE.match(att_id):
+                    self._send_json(400, {"error": "Invalid attachment ID"})
+                    return
+                raw_ct = self.headers.get("Content-Type", "").split(";")[0].strip().lower()
+                if raw_ct not in ALLOWED_ATTACHMENT_MIMES:
+                    self._send_json(415, {"error": f"Unsupported image MIME type: {raw_ct}"})
+                    return
+                try:
+                    length = int(self.headers.get("Content-Length", "0"))
+                except ValueError:
+                    length = 0
+                if length <= 0 or length > MAX_ATTACHMENT_BYTES:
+                    self._send_json(413, {"error": "Attachment empty or exceeds 10 MB limit"})
+                    return
+                data = self.rfile.read(length)
+                if len(data) != length:
+                    self._send_json(400, {"error": "Incomplete attachment upload"})
+                    return
+                try:
+                    rev = state.store.save_attachment_file(att_id, raw_ct, data)
+                except Exception as exc:
+                    self._send_json(500, {"error": str(exc)})
+                    return
+                state.hub.broadcast(
+                    "notes-sync",
+                    {"rev": rev, "attachmentId": att_id, "serverTime": iso_now()},
+                )
+                self._send_json(200, {"ok": True, "id": att_id, "size": len(data), "rev": rev})
+                return
+            self._send_json(404, {"error": "Not found"})
 
         def do_POST(self):
             parsed = urllib.parse.urlparse(self.path)
@@ -677,6 +960,45 @@ def make_handler(state):
                 if res["changed"]:
                     state.hub.broadcast(
                         "sync",
+                        {
+                            "rev": res["rev"],
+                            "deviceId": str(body.get("deviceId") or ""),
+                            "serverTime": res["serverTime"],
+                        },
+                    )
+                self._send_json(200, res)
+                return
+
+            if path == "/api/local-sync/notes-sync":
+                if not self._require_auth(query):
+                    return
+                try:
+                    length = int(self.headers.get("Content-Length", "0"))
+                except ValueError:
+                    length = 0
+                if length > 32 * 1024 * 1024:
+                    self._send_json(413, {"error": "Payload too large"})
+                    return
+                raw = self.rfile.read(length) if length > 0 else b"{}"
+                try:
+                    body = json.loads(raw.decode("utf-8"))
+                except Exception:
+                    self._send_json(400, {"error": "Invalid JSON body"})
+                    return
+                try:
+                    res = state.store.notes_sync(
+                        body.get("noteSubjects") or [],
+                        body.get("noteChapters") or [],
+                        body.get("notes") or [],
+                        body.get("noteAttachments") or [],
+                        body.get("hardDeletes") or [],
+                    )
+                except Exception as exc:
+                    self._send_json(500, {"error": str(exc)})
+                    return
+                if res["changed"]:
+                    state.hub.broadcast(
+                        "notes-sync",
                         {
                             "rev": res["rev"],
                             "deviceId": str(body.get("deviceId") or ""),

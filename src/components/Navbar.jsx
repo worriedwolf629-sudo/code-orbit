@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import {
   List,
-  GitFork,
+  NotebookPen,
   Plus,
   Trash2,
   BookOpen,
@@ -125,15 +125,15 @@ export default function Navbar({
 
   const syncBadge = getSyncBadge();
 
-  // Keep List first, Graph second, then Recall and Settings
+  // Keep List first, Notes second (Graph preserved separately on disk), then Recall and Settings
   const navItems = [
     { id: 'list', label: 'List', aria: 'Library list view', icon: List },
-    { id: 'network', label: 'Graph', aria: 'Graph view', icon: GitFork },
+    { id: 'notes', label: 'Notes', aria: 'Academic notes vault', icon: NotebookPen },
     { id: 'revision', label: 'Recall', aria: 'Revision mode', icon: BookOpen },
     { id: 'settings', label: 'Settings', aria: 'Settings', icon: Settings }
   ];
 
-  const showSubjectStrip = activeView !== 'settings';
+  const showSubjectStrip = activeView !== 'settings' && activeView !== 'notes';
 
   return (
     <>
@@ -235,31 +235,33 @@ export default function Navbar({
             })}
           </nav>
 
-          {/* Desktop New button */}
-          <div className="desktop-only-flex" style={{ alignItems: 'center', flexShrink: 0 }}>
-            <button
-              type="button"
-              onClick={onOpenNewSnippetModal}
-              title="New snippet"
-              aria-label="New snippet"
-              style={{
-                height: '36px',
-                padding: '0 14px',
-                borderRadius: 'var(--radius-m)',
-                background: 'var(--accent)',
-                color: 'var(--accent-text)',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '5px',
-                fontSize: '13px',
-                fontWeight: 600,
-                whiteSpace: 'nowrap'
-              }}
-            >
-              <Plus size={16} strokeWidth={2.5} />
-              <span>New</span>
-            </button>
-          </div>
+          {/* Desktop New button (for code snippets) */}
+          {activeView !== 'notes' && (
+            <div className="desktop-only-flex" style={{ alignItems: 'center', flexShrink: 0 }}>
+              <button
+                type="button"
+                onClick={onOpenNewSnippetModal}
+                title="New snippet"
+                aria-label="New snippet"
+                style={{
+                  height: '36px',
+                  padding: '0 14px',
+                  borderRadius: 'var(--radius-m)',
+                  background: 'var(--accent)',
+                  color: 'var(--accent-text)',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                  fontSize: '13px',
+                  fontWeight: 600,
+                  whiteSpace: 'nowrap'
+                }}
+              >
+                <Plus size={16} strokeWidth={2.5} />
+                <span>New</span>
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Clean underline subject tabs (hold-press / right-click to delete) */}
@@ -295,8 +297,8 @@ export default function Navbar({
         )}
       </header>
 
-      {/* Mobile floating + button */}
-      {activeView !== 'settings' && (
+      {/* Mobile floating + button (hidden on Settings and Notes, where Notes provides contextual +) */}
+      {activeView !== 'settings' && activeView !== 'notes' && (
         <button
           type="button"
           className="mobile-fab"

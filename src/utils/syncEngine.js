@@ -16,6 +16,7 @@ import {
   subscribeLocalSyncEvents,
   getDeviceId
 } from './localSyncClient';
+import { runLocalNotesSync, runCloudNotesSync } from './notesSync';
 
 // Sync States: 'synced' | 'syncing' | 'offline' | 'error'
 let currentSyncStatus = 'offline';
@@ -183,7 +184,10 @@ async function runLocalSync() {
       getSyncQueue()
     ]);
 
-    const hardDeleteItems = queue.filter((q) => q.action === 'delete' && q.data?.id);
+    const hardDeleteItems = queue.filter(
+      (q) => (q.table === 'subjects' || q.table === 'snippets') && q.action === 'delete' && q.data?.id
+    );
+    const snippetQueue = queue.filter((q) => q.table === 'subjects' || q.table === 'snippets');
     const hardDeletes = hardDeleteItems.map((q) => ({
       table: q.table,
       id: q.data.id,
@@ -201,8 +205,8 @@ async function runLocalSync() {
       timeoutMs: 6000
     });
 
-    // Clear flushed queue items once server accepted the batch
-    for (const q of queue) {
+    // Clear flushed snippet/subject queue items (leave note_* items for notesSync)
+    for (const q of snippetQueue) {
       await removeQueueItem(q.id);
     }
 
@@ -257,6 +261,7 @@ async function runLocalSync() {
     if (localChanged) {
       notifyDataChanged();
     }
+    runLocalNotesSync().catch(() => {});
     return true;
   } catch (err) {
     if (err?.status === 401) {
@@ -291,6 +296,10 @@ function setupLocalEventStream() {
     },
     () => {
       updateStatus('error', 'Token rotated — re-pair with laptop');
+    },
+    (payload) => {
+      if (payload?.deviceId && payload.deviceId === myId) return;
+      runLocalNotesSync().catch(() => {});
     }
   );
 }
@@ -462,6 +471,7 @@ export async function triggerSync() {
     if (localChanged) {
       notifyDataChanged();
     }
+    runCloudNotesSync(user).catch(() => {});
     return true;
   } catch (err) {
     console.error('Sync failed:', err);

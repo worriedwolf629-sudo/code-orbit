@@ -11,6 +11,7 @@ const DEFAULT_USB_URL = 'http://127.0.0.1:43821';
 let lastWorkingUrl = null;
 let androidReqSeq = 1;
 const androidPending = new Map();
+const androidBinaryPending = new Map();
 
 function ensureAndroidCallbacks() {
   if (typeof window === 'undefined') return;
@@ -26,6 +27,23 @@ function ensureAndroidCallbacks() {
           ok: status >= 200 && status < 300,
           status,
           text: bodyText || ''
+        });
+      }
+    };
+  }
+  if (!window.__onAndroidBinaryResponse) {
+    window.__onAndroidBinaryResponse = (reqId, status, mimeType, base64, errMsg) => {
+      const entry = androidBinaryPending.get(String(reqId));
+      if (!entry) return;
+      androidBinaryPending.delete(String(reqId));
+      if (errMsg) {
+        entry.reject(new Error(errMsg));
+      } else {
+        entry.resolve({
+          ok: status >= 200 && status < 300,
+          status,
+          mimeType: mimeType || 'application/octet-stream',
+          base64: base64 || ''
         });
       }
     };
@@ -297,7 +315,143 @@ export async function testPairing({ serverUrl, usbUrl = DEFAULT_USB_URL, token }
   return { base, info: data };
 }
 
-export function subscribeLocalSyncEvents(onSyncEvent, onAuthError) {
+function blobToBase64Internal(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const s = String(reader.result || '');
+      const comma = s.indexOf(',');
+      resolve(comma !== -1 ? s.slice(comma + 1) : '');
+    };
+    reader.onerror = () => reject(reader.error || new Error('Failed to encode blob'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+function base64ToBlobInternal(base64, mimeType) {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new Blob([bytes], { type: mimeType || 'application/octet-stream' });
+}
+
+export async function localUploadAttachment(attId, blob, mimeType) {
+  const cfg = getLocalSyncConfig();
+  if (!cfg || !cfg.token) throw new Error('Local sync is not paired');
+  const candidates = getCandidateUrls(cfg);
+  let lastErr = null;
+  for (const base of candidates) {
+    const url = `${base}/api/local-sync/attachments/${encodeURIComponent(attId)}`;
+    try {
+      if (isAndroidNativeSync() && window.AndroidSync.uploadAttachmentBase64) {
+        ensureAndroidCallbacks();
+        const b64 = await blobToBase64Internal(blob);
+        const reqId = String(androidReqSeq++);
+        const res = await new Promise((resolve, reject) => {
+          const timer = setTimeout(() => {
+            if (androidPending.has(reqId)) {
+              androidPending.delete(reqId);
+              reject(new Error('Attachment upload timed out'));
+            }
+          }, 25000);
+          androidPending.set(reqId, {
+            resolve: (v) => { clearTimeout(timer); resolve(v); },
+            reject: (e) => { clearTimeout(timer); reject(e); }
+          });
+          window.AndroidSync.uploadAttachmentBase64(reqId, url, mimeType, b64, cfg.token);
+        });
+        if (!res.ok) throw new Error(`Upload failed (${res.status})`);
+        lastWorkingUrl = base;
+        return true;
+      }
+
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 25000);
+      try {
+        const res = await fetch(url, {
+          method: 'PUT',
+          headers: {
+            Authorization: `Bearer ${cfg.token}`,
+            'Content-Type': mimeType || 'application/octet-stream'
+          },
+          body: blob,
+          signal: controller.signal
+        });
+        if (res.status === 401) {
+          const authErr = new Error('Token rejected');
+          authErr.status = 401;
+          throw authErr;
+        }
+        if (!res.ok) throw new Error(`Upload failed (${res.status})`);
+        lastWorkingUrl = base;
+        return true;
+      } finally {
+        clearTimeout(timer);
+      }
+    } catch (err) {
+      if (err?.status === 401) throw err;
+      lastErr = err;
+    }
+  }
+  throw lastErr || new Error('Could not upload attachment');
+}
+
+export async function localDownloadAttachment(attId) {
+  const cfg = getLocalSyncConfig();
+  if (!cfg || !cfg.token) throw new Error('Local sync is not paired');
+  const candidates = getCandidateUrls(cfg);
+  let lastErr = null;
+  for (const base of candidates) {
+    const url = `${base}/api/local-sync/attachments/${encodeURIComponent(attId)}`;
+    try {
+      if (isAndroidNativeSync() && window.AndroidSync.downloadAttachmentBase64) {
+        ensureAndroidCallbacks();
+        const reqId = String(androidReqSeq++);
+        const res = await new Promise((resolve, reject) => {
+          const timer = setTimeout(() => {
+            if (androidBinaryPending.has(reqId)) {
+              androidBinaryPending.delete(reqId);
+              reject(new Error('Attachment download timed out'));
+            }
+          }, 25000);
+          androidBinaryPending.set(reqId, {
+            resolve: (v) => { clearTimeout(timer); resolve(v); },
+            reject: (e) => { clearTimeout(timer); reject(e); }
+          });
+          window.AndroidSync.downloadAttachmentBase64(reqId, url, cfg.token);
+        });
+        if (!res.ok) throw new Error(`Download failed (${res.status})`);
+        lastWorkingUrl = base;
+        return { blob: base64ToBlobInternal(res.base64, res.mimeType), mimeType: res.mimeType };
+      }
+
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 25000);
+      try {
+        const res = await fetch(url, {
+          method: 'GET',
+          headers: { Authorization: `Bearer ${cfg.token}` },
+          signal: controller.signal,
+          cache: 'no-store'
+        });
+        if (!res.ok) throw new Error(`Download failed (${res.status})`);
+        const mimeType = (res.headers.get('Content-Type') || 'application/octet-stream').split(';')[0].trim();
+        const blob = await res.blob();
+        lastWorkingUrl = base;
+        return { blob, mimeType };
+      } finally {
+        clearTimeout(timer);
+      }
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw lastErr || new Error('Could not download attachment');
+}
+
+export function subscribeLocalSyncEvents(onSyncEvent, onAuthError, onNotesSyncEvent) {
   const cfg = getLocalSyncConfig();
   if (!cfg || !cfg.token) return () => {};
 
@@ -317,6 +471,13 @@ export function subscribeLocalSyncEvents(onSyncEvent, onAuthError) {
           onSyncEvent(JSON.parse(rawData || '{}'));
         } catch {
           onSyncEvent({});
+        }
+      }
+      if (eventName === 'notes-sync') {
+        try {
+          onNotesSyncEvent?.(JSON.parse(rawData || '{}'));
+        } catch {
+          onNotesSyncEvent?.({});
         }
       }
     };
@@ -342,6 +503,13 @@ export function subscribeLocalSyncEvents(onSyncEvent, onAuthError) {
         onSyncEvent(JSON.parse(e.data || '{}'));
       } catch {
         onSyncEvent({});
+      }
+    });
+    es.addEventListener('notes-sync', (e) => {
+      try {
+        onNotesSyncEvent?.(JSON.parse(e.data || '{}'));
+      } catch {
+        onNotesSyncEvent?.({});
       }
     });
     es.addEventListener('token-rotated', () => {

@@ -1,11 +1,12 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, lazy, Suspense } from 'react';
 import './App.css';
 import Navbar from './components/Navbar';
 import GlobalSearchBar from './components/GlobalSearchBar';
 import SerialListView from './components/SerialListView';
 import RevisionView from './components/RevisionView';
-import NetworkDiagramView from './components/NetworkDiagramView';
 import SettingsView from './components/SettingsView';
+
+const NotesSection = lazy(() => import('./components/notes/NotesSection'));
 import CodeDetailModal from './components/CodeDetailModal';
 import NewSnippetModal from './components/NewSnippetModal';
 import SubjectModal from './components/SubjectModal';
@@ -19,6 +20,7 @@ import {
   getAllSubjects,
   getAllSnippets,
   getTrashSnippets,
+  getTrashNotes,
   putSubject,
   putSnippet,
   softDeleteSnippet,
@@ -44,15 +46,13 @@ export default function App() {
   const [snippets, setSnippets] = useState([]);
   const [trashCount, setTrashCount] = useState(0);
   const [activeSubjectId, setActiveSubjectId] = useState('sub-dsa');
-  const [subjectSelectSeq, setSubjectSelectSeq] = useState(0);
   const handleSelectSubjectTab = (subId) => {
     setActiveSubjectId(subId);
-    setSubjectSelectSeq((n) => n + 1);
   };
   const [syncStatus, setSyncStatus] = useState('offline');
   const [user, setUser] = useState(null);
 
-  // Views: 'list' (Serial Wise List), 'network' (Obsidian Orb Network Diagram), or 'revision'
+  // Views: 'list' (Serial Wise List), 'notes' (Academic Notes Vault), 'revision' (Recall), or 'settings'
   const [activeView, setActiveView] = useState('list');
 
   // Modals
@@ -78,14 +78,15 @@ export default function App() {
   // Load vault data from local IndexedDB
   const reloadFromLocalDB = useCallback(async () => {
     try {
-      const [localSubs, localSnips, trash] = await Promise.all([
+      const [localSubs, localSnips, trashSnips, trashNs] = await Promise.all([
         getAllSubjects(),
         getAllSnippets(),
-        getTrashSnippets()
+        getTrashSnippets(),
+        getTrashNotes()
       ]);
       setSubjects(localSubs);
       setSnippets(localSnips);
-      setTrashCount(trash.length);
+      setTrashCount(trashSnips.length + trashNs.length);
     } catch (err) {
       console.error('Failed to load local DB:', err);
     }
@@ -426,8 +427,8 @@ export default function App() {
 
       {/* Main Content Area */}
       <main className="main-content">
-        {/* Single unified search bar on List and Graph views */}
-        {(activeView === 'list' || activeView === 'network') && (
+        {/* Single unified search bar on List view */}
+        {activeView === 'list' && (
           <GlobalSearchBar
             snippets={snippets}
             subjects={subjects}
@@ -484,15 +485,19 @@ export default function App() {
             onOpenTrashModal={() => setIsTrashModalOpen(true)}
           />
         ) : (
-          <NetworkDiagramView
-            subject={activeSubject}
-            snippets={currentSubjectSnippets}
-            allSubjects={subjects}
-            allSnippets={snippets}
-            subjectSelectSeq={subjectSelectSeq}
-            onSelectSubject={handleSelectSubjectTab}
-            onSelectSnippet={(snip) => setSelectedSnippet(snip)}
-          />
+          <Suspense
+            fallback={
+              <div style={{ padding: '40px 16px', textAlign: 'center', color: 'var(--text-dim)', fontSize: '13.5px' }}>
+                Loading Notes…
+              </div>
+            }
+          >
+            <NotesSection
+              codeSubjects={subjects}
+              onTrashChanged={reloadFromLocalDB}
+              onShowToast={showToast}
+            />
+          </Suspense>
         )}
       </main>
 

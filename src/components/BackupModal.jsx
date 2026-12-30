@@ -1,6 +1,7 @@
 import React, { useRef, useState, useEffect } from 'react';
 import { X, Download, Upload, RotateCcw, Clock, Check, FileText, Printer } from 'lucide-react';
 import {
+  buildFullBackupPayload,
   parseBackupPreview,
   applyRestore,
   getRollingSnapshots,
@@ -36,14 +37,8 @@ export default function BackupModal({
     getRollingSnapshots().then(setRollingSnapshots);
   }, []);
 
-  const handleExport = () => {
-    const data = {
-      app: 'CodeOrbit',
-      version: '1.0',
-      exportedAt: new Date().toISOString(),
-      subjects,
-      snippets
-    };
+  const handleExport = async () => {
+    const data = await buildFullBackupPayload(subjects, snippets);
 
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -55,7 +50,7 @@ export default function BackupModal({
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
 
-    onShowToast('Vault backup downloaded');
+    onShowToast(`Backup downloaded (${data.notes.length} notes + ${data.noteAttachments.length} images)`);
   };
 
   const handleFileChange = (e) => {
@@ -78,9 +73,14 @@ export default function BackupModal({
   const handleConfirmRestore = async (mode = 'replace') => {
     if (!previewData) return;
     try {
-      await applyRestore(previewData.repairedSubjects, previewData.repairedSnippets, mode);
+      await applyRestore(previewData.repairedSubjects, previewData.repairedSnippets, mode, {
+        noteSubjects: previewData.repairedNoteSubjects,
+        noteChapters: previewData.repairedNoteChapters,
+        notes: previewData.repairedNotes,
+        noteAttachments: previewData.repairedNoteAttachments
+      });
       await onImportData(previewData.repairedSubjects, previewData.repairedSnippets);
-      onShowToast(`Restored ${previewData.snippetCount} snippets!`);
+      onShowToast(`Restored ${previewData.snippetCount} snippets & ${previewData.noteCount || 0} notes!`);
       setPreviewData(null);
       onClose();
     } catch (err) {
@@ -261,6 +261,9 @@ export default function BackupModal({
                   <div><strong>Exported:</strong> {new Date(previewData.exportedAt).toLocaleString()}</div>
                   <div><strong>Subjects:</strong> {previewData.subjectCount} subjects</div>
                   <div><strong>Snippets:</strong> {previewData.snippetCount} code snippets</div>
+                  {(previewData.noteCount > 0 || previewData.noteSubjectCount > 0) && (
+                    <div><strong>Notes:</strong> {previewData.noteSubjectCount} subjects · {previewData.noteCount} notes · {previewData.attachmentCount || 0} images</div>
+                  )}
                 </div>
 
                 {previewData.sampleTitles.length > 0 && (

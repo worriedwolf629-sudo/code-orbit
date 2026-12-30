@@ -1,0 +1,1056 @@
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { useEditor, EditorContent } from '@tiptap/react';
+import StarterKit from '@tiptap/starter-kit';
+import Underline from '@tiptap/extension-underline';
+import Link from '@tiptap/extension-link';
+import Highlight from '@tiptap/extension-highlight';
+import TaskList from '@tiptap/extension-task-list';
+import TaskItem from '@tiptap/extension-task-item';
+import { Table, TableRow, TableHeader, TableCell } from '@tiptap/extension-table';
+import Placeholder from '@tiptap/extension-placeholder';
+import {
+  ArrowLeft,
+  Star,
+  Pin,
+  MoreVertical,
+  Edit3,
+  Eye,
+  Bold,
+  Italic,
+  Underline as UnderlineIcon,
+  Strikethrough,
+  Heading2,
+  List,
+  ListOrdered,
+  CheckSquare,
+  Highlighter,
+  ImagePlus,
+  Table as TableIcon,
+  Sigma,
+  Code2,
+  Undo2,
+  Redo2,
+  Plus,
+  X,
+  Quote,
+  Minus,
+  Bookmark,
+  ChevronRightSquare,
+  GitBranch,
+  FileCode2,
+  ClipboardType,
+  Download,
+  Copy,
+  Trash2
+} from 'lucide-react';
+import {
+  NoteModeContext,
+  NoteCodeBlock,
+  MathInline,
+  MathBlock,
+  NoteImage,
+  DiagramPlaceholder,
+  MermaidBlock,
+  Callout,
+  ToggleSection
+} from './extensions/noteExtensions';
+import {
+  parseClipboardToTiptapNodes,
+  markdownToTiptapNodes,
+  plainTextToTiptapNodes,
+  isSafeHref
+} from '../../utils/notePaste';
+import { saveAttachmentBlob } from '../../utils/noteAttachments';
+import {
+  extractPlainTextFromDoc,
+  serializeDocToMarkdown,
+  formatRelativeTime
+} from '../../utils/noteSchema';
+import { getPendingNotesSyncCount } from '../../utils/notesSync';
+
+const SLASH_ITEMS = [
+  { id: 'h1', label: 'Heading 1', desc: 'Large section title', icon: Heading2 },
+  { id: 'h2', label: 'Heading 2', desc: 'Medium heading', icon: Heading2 },
+  { id: 'h3', label: 'Heading 3', desc: 'Subheading', icon: Heading2 },
+  { id: 'bullet', label: 'Bullet list', desc: 'Unordered list', icon: List },
+  { id: 'ordered', label: 'Numbered list', desc: 'Ordered steps', icon: ListOrdered },
+  { id: 'checklist', label: 'Checklist', desc: 'Interactive tasks', icon: CheckSquare },
+  { id: 'callout', label: 'Callout box', desc: 'Remember / Tip / Warning', icon: Bookmark },
+  { id: 'quote', label: 'Blockquote', desc: 'Quoted note', icon: Quote },
+  { id: 'code', label: 'Code block', desc: 'Syntax-highlighted code', icon: Code2 },
+  { id: 'equation', label: 'Equation (LaTeX)', desc: 'Display KaTeX math block', icon: Sigma },
+  { id: 'table', label: 'Table', desc: '3×3 structured table', icon: TableIcon },
+  { id: 'image', label: 'Image / Diagram', desc: 'Upload from device', icon: ImagePlus },
+  { id: 'mermaid', label: 'Mermaid diagram', desc: 'Flowchart or sequence', icon: GitBranch },
+  { id: 'toggle', label: 'Toggle section', desc: 'Collapsible details', icon: ChevronRightSquare },
+  { id: 'divider', label: 'Divider', desc: 'Horizontal rule', icon: Minus },
+  { id: 'placeholder', label: 'Diagram placeholder', desc: 'Slot to paste screenshot later', icon: ImagePlus }
+];
+
+function getScrollKey(noteId) {
+  return `codeorbit_note_scroll_${noteId}`;
+}
+
+export default function NoteEditor({
+  note,
+  subjectName,
+  chapterName,
+  initialMode = 'read', // 'read' for existing, 'edit' for newly created
+  onBack,
+  onSaveNote,
+  onToggleStar,
+  onTogglePin,
+  onDuplicateNote,
+  onDeleteNote,
+  onShowToast
+}) {
+  const [mode, setMode] = useState(initialMode);
+  const [title, setTitle] = useState(note.title || 'Untitled Note');
+  const [saveState, setSaveState] = useState('saved'); // 'saved' | 'saving' | 'unsaved'
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [insertSheetOpen, setInsertSheetOpen] = useState(false);
+  const [insertFilter, setInsertFilter] = useState('');
+  const [pasteModalMode, setPasteModalMode] = useState(null); // null | 'markdown' | 'plain'
+  const [pasteText, setPasteText] = useState('');
+  const [lightbox, setLightbox] = useState(null); // { src, caption }
+
+  const scrollRef = useRef(null);
+  const fileInputRef = useRef(null);
+  const pendingImagePosRef = useRef(null); // { pos, action: 'insert' | 'replace' }
+  const saveTimerRef = useRef(null);
+  const latestTitleRef = useRef(title);
+  const latestNoteRef = useRef(note);
+  const titleInputRef = useRef(null);
+
+  latestTitleRef.current = title;
+  latestNoteRef.current = note;
+
+  const commitSave = useCallback(
+    async (docJson, nextTitle = latestTitleRef.current) => {
+      if (saveTimerRef.current) {
+        clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+      setSaveState('saving');
+      try {
+        const cleanTitle = String(nextTitle || '').trim() || 'Untitled Note';
+        const updated = {
+          ...latestNoteRef.current,
+          title: cleanTitle,
+          contentJson: docJson,
+          plainPreview: extractPlainTextFromDoc(docJson, 180),
+          updated_at: new Date().toISOString()
+        };
+        latestNoteRef.current = updated;
+        await onSaveNote(updated);
+        setSaveState('saved');
+      } catch {
+        setSaveState('unsaved');
+      }
+    },
+    [onSaveNote]
+  );
+
+  const scheduleSave = useCallback(
+    (editorInstance) => {
+      setSaveState('unsaved');
+      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = setTimeout(() => {
+        if (editorInstance && !editorInstance.isDestroyed) {
+          commitSave(editorInstance.getJSON(), latestTitleRef.current);
+        }
+      }, 650);
+    },
+    [commitSave]
+  );
+
+  const insertImageFiles = useCallback(
+    async (editorInstance, files, target = null) => {
+      if (!editorInstance || !files?.length) return;
+      for (const file of files) {
+        try {
+          const saved = await saveAttachmentBlob(file, {
+            noteId: latestNoteRef.current.id,
+            mimeType: file.type,
+            filename: file.name || 'diagram.png'
+          });
+          const nodeJson = {
+            type: 'noteImage',
+            attrs: {
+              attachmentId: saved.id,
+              alt: file.name || 'Diagram',
+              caption: '',
+              widthPercent: 100
+            }
+          };
+          if (target && typeof target.pos === 'number' && target.action === 'replace') {
+            const existing = editorInstance.state.doc.nodeAt(target.pos);
+            if (existing) {
+              editorInstance
+                .chain()
+                .focus()
+                .deleteRange({ from: target.pos, to: target.pos + existing.nodeSize })
+                .insertContentAt(target.pos, nodeJson)
+                .run();
+            } else {
+              editorInstance.chain().focus().insertContent(nodeJson).run();
+            }
+          } else {
+            editorInstance.chain().focus().insertContent(nodeJson).run();
+          }
+          onShowToast?.('Image saved offline');
+          scheduleSave(editorInstance);
+        } catch (err) {
+          onShowToast?.(err?.message || 'Could not insert image');
+        }
+      }
+    },
+    [onShowToast, scheduleSave]
+  );
+
+  const editor = useEditor({
+    extensions: [
+      StarterKit.configure({
+        heading: { levels: [1, 2, 3, 4] },
+        codeBlock: false,
+        link: false,
+        underline: false
+      }),
+      Underline,
+      Highlight.configure({ multicolor: false }),
+      Link.configure({
+        openOnClick: false,
+        autolink: true,
+        linkOnPaste: true,
+        validate: isSafeHref
+      }),
+      TaskList,
+      TaskItem.configure({ nested: true }),
+      Table.configure({ resizable: false }),
+      TableRow,
+      TableHeader,
+      TableCell,
+      Placeholder.configure({
+        placeholder: 'Write notes, paste directly from ChatGPT, or type / to insert blocks…'
+      }),
+      NoteCodeBlock,
+      MathInline,
+      MathBlock,
+      NoteImage,
+      DiagramPlaceholder,
+      MermaidBlock,
+      Callout,
+      ToggleSection
+    ],
+    content: note.contentJson || { type: 'doc', content: [{ type: 'paragraph' }] },
+    editable: mode === 'edit',
+    editorProps: {
+      attributes: {
+        class: 'note-prose'
+      },
+      handlePaste(view, event) {
+        const cd = event.clipboardData;
+        if (!cd) return false;
+        const ed = editorRef.current;
+        if (!ed || !ed.isEditable) return false;
+
+        // Avoid intercepting paste inside code blocks / LaTeX inputs
+        const sel = view.state.selection;
+        if (sel.$from.parent.type.name === 'codeBlock') {
+          return false;
+        }
+        const activeTag = (document.activeElement?.tagName || '').toLowerCase();
+        if (activeTag === 'input' || activeTag === 'textarea') return false;
+
+        const html = cd.getData('text/html') || '';
+        const md = cd.getData('text/markdown') || '';
+        const plain = cd.getData('text/plain') || '';
+        const hasImgFile = Array.from(cd.items || []).some(
+          (it) => it.kind === 'file' && it.type?.startsWith('image/')
+        );
+
+        // If pure short single-line plain text (no HTML, no markdown, no images), let ProseMirror insert natively
+        if (!html && !md && !hasImgFile && plain && !plain.includes('\n') && !/[$#*`\[\]|\\]/.test(plain)) {
+          return false;
+        }
+
+        event.preventDefault();
+        parseClipboardToTiptapNodes(cd, {
+          noteId: latestNoteRef.current.id,
+          persistImages: true
+        })
+          .then(async (result) => {
+            if (!ed || ed.isDestroyed) return;
+            if (result.kind === 'images' && result.files?.length) {
+              await insertImageFiles(ed, result.files);
+            } else if (result.nodes?.length) {
+              ed.chain().focus().insertContent(result.nodes).run();
+              if (result.kind === 'html') onShowToast?.('Pasted formatted content');
+              else if (result.kind === 'markdown') onShowToast?.('Converted Markdown paste');
+              scheduleSave(ed);
+            }
+          })
+          .catch(() => {
+            if (plain && ed && !ed.isDestroyed) {
+              ed.chain().focus().insertContent(plainTextToTiptapNodes(plain)).run();
+              scheduleSave(ed);
+            }
+          });
+        return true;
+      },
+      handleDrop(view, event) {
+        const files = Array.from(event.dataTransfer?.files || []).filter((f) =>
+          f.type?.startsWith('image/')
+        );
+        if (!files.length) return false;
+        event.preventDefault();
+        const ed = editorRef.current;
+        if (ed && ed.isEditable) {
+          insertImageFiles(ed, files);
+        }
+        return true;
+      },
+      handleKeyDown(_view, event) {
+        if (event.key === '/' && editorRef.current?.isEditable) {
+          const sel = _view.state.selection;
+          if (sel.$from.parent.type.name === 'codeBlock') return false;
+          const textBefore = sel.$from.parent.textBetween(0, sel.$from.parentOffset, '\0', '\0');
+          if (!textBefore || textBefore.endsWith(' ')) {
+            // Open Notion-style slash menu cleanly
+            setTimeout(() => {
+              setInsertFilter('');
+              setInsertSheetOpen(true);
+            }, 0);
+            return false;
+          }
+        }
+        return false;
+      }
+    },
+    onUpdate({ editor: ed }) {
+      scheduleSave(ed);
+    }
+  });
+
+  const editorRef = useRef(editor);
+  editorRef.current = editor;
+
+  // Attach callbacks for custom NodeViews
+  useEffect(() => {
+    if (!editor) return;
+    editor.storage.noteHandlers = {
+      openLightbox: (data) => setLightbox(data),
+      pickImageForPos: (pos, action = 'insert') => {
+        pendingImagePosRef.current = typeof pos === 'number' ? { pos, action } : null;
+        fileInputRef.current?.click();
+      }
+    };
+  }, [editor]);
+
+  // Sync editable mode
+  useEffect(() => {
+    if (!editor || editor.isDestroyed) return;
+    editor.setEditable(mode === 'edit');
+  }, [editor, mode]);
+
+  // Auto-resize title textarea in edit mode
+  useEffect(() => {
+    const el = titleInputRef.current;
+    if (!el || mode !== 'edit') return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight}px`;
+  }, [title, mode]);
+
+  // Restore last scroll position per note
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    try {
+      const saved = parseInt(localStorage.getItem(getScrollKey(note.id)) || '0', 10);
+      if (saved > 0) {
+        requestAnimationFrame(() => {
+          el.scrollTop = saved;
+        });
+      }
+    } catch {
+      // ignore
+    }
+  }, [note.id]);
+
+  // Flush save on unmount / visibility hidden
+  useEffect(() => {
+    const flushNow = () => {
+      if (saveTimerRef.current && editorRef.current && !editorRef.current.isDestroyed) {
+        commitSave(editorRef.current.getJSON(), latestTitleRef.current);
+      }
+    };
+    const onVis = () => {
+      if (document.visibilityState === 'hidden') flushNow();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      document.removeEventListener('visibilitychange', onVis);
+      flushNow();
+    };
+  }, [commitSave]);
+
+  const handleClose = useCallback(async () => {
+    if (saveTimerRef.current && editorRef.current && !editorRef.current.isDestroyed) {
+      await commitSave(editorRef.current.getJSON(), latestTitleRef.current);
+    }
+    onBack();
+  }, [commitSave, onBack]);
+
+  // Escape & Android back handling
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === 'Escape') {
+        if (lightbox) {
+          setLightbox(null);
+          return;
+        }
+        if (pasteModalMode) {
+          setPasteModalMode(null);
+          return;
+        }
+        if (insertSheetOpen) {
+          setInsertSheetOpen(false);
+          return;
+        }
+        if (menuOpen) {
+          setMenuOpen(false);
+          return;
+        }
+        handleClose();
+      }
+    };
+    window.__codeorbitNotesBack = () => {
+      if (lightbox) { setLightbox(null); return true; }
+      if (pasteModalMode) { setPasteModalMode(null); return true; }
+      if (insertSheetOpen) { setInsertSheetOpen(false); return true; }
+      if (menuOpen) { setMenuOpen(false); return true; }
+      handleClose();
+      return true;
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      if (window.__codeorbitNotesBack) delete window.__codeorbitNotesBack;
+    };
+  }, [lightbox, pasteModalMode, insertSheetOpen, menuOpen, handleClose]);
+
+  const handleTitleChange = (e) => {
+    const val = e.target.value;
+    setTitle(val);
+    latestTitleRef.current = val;
+    if (editor) scheduleSave(editor);
+  };
+
+  const handleToggleMode = async () => {
+    if (mode === 'edit') {
+      if (editor && !editor.isDestroyed) {
+        await commitSave(editor.getJSON(), latestTitleRef.current);
+      }
+      setMode('read');
+    } else {
+      setMode('edit');
+    }
+  };
+
+  const applySlashCommand = (id) => {
+    setInsertSheetOpen(false);
+    if (!editor) return;
+
+    // Remove the trailing "/" trigger character if user just typed it
+    const { $from } = editor.state.selection;
+    const prevChar = $from.parent.textBetween(Math.max(0, $from.parentOffset - 1), $from.parentOffset, '\0', '\0');
+    if (prevChar === '/') {
+      editor.chain().focus().deleteRange({ from: $from.pos - 1, to: $from.pos }).run();
+    }
+
+    const chain = editor.chain().focus();
+    switch (id) {
+      case 'h1': chain.toggleHeading({ level: 1 }).run(); break;
+      case 'h2': chain.toggleHeading({ level: 2 }).run(); break;
+      case 'h3': chain.toggleHeading({ level: 3 }).run(); break;
+      case 'bullet': chain.toggleBulletList().run(); break;
+      case 'ordered': chain.toggleOrderedList().run(); break;
+      case 'checklist': chain.toggleTaskList().run(); break;
+      case 'quote': chain.toggleBlockquote().run(); break;
+      case 'divider': chain.setHorizontalRule().run(); break;
+      case 'code': chain.setCodeBlock({ language: 'c' }).run(); break;
+      case 'table': chain.insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(); break;
+      case 'equation':
+        chain.insertContent({ type: 'mathBlock', attrs: { latex: '' } }).run();
+        break;
+      case 'callout':
+        chain
+          .insertContent({
+            type: 'callout',
+            attrs: { variant: 'remember', title: 'Remember' },
+            content: [{ type: 'paragraph' }]
+          })
+          .run();
+        break;
+      case 'toggle':
+        chain
+          .insertContent({
+            type: 'toggleSection',
+            attrs: { title: 'Section title', open: true },
+            content: [{ type: 'paragraph' }]
+          })
+          .run();
+        break;
+      case 'mermaid':
+        chain
+          .insertContent({
+            type: 'mermaidBlock',
+            attrs: { source: 'flowchart LR\n  Fetch --> Decode --> Execute' }
+          })
+          .run();
+        break;
+      case 'placeholder':
+        chain
+          .insertContent({
+            type: 'diagramPlaceholder',
+            attrs: { label: 'Insert diagram or paste screenshot' }
+          })
+          .run();
+        break;
+      case 'image':
+        pendingImagePosRef.current = null;
+        fileInputRef.current?.click();
+        break;
+      default:
+        break;
+    }
+    scheduleSave(editor);
+  };
+
+  const handleApplyPasteModal = () => {
+    if (!editor || !pasteText.trim()) {
+      setPasteModalMode(null);
+      return;
+    }
+    const nodes =
+      pasteModalMode === 'markdown'
+        ? markdownToTiptapNodes(pasteText)
+        : plainTextToTiptapNodes(pasteText);
+    if (nodes.length) {
+      editor.chain().focus().insertContent(nodes).run();
+      scheduleSave(editor);
+      onShowToast?.(pasteModalMode === 'markdown' ? 'Markdown imported' : 'Plain text pasted');
+    }
+    setPasteText('');
+    setPasteModalMode(null);
+  };
+
+  const handleExportMarkdown = () => {
+    const docJson = editor?.getJSON() || note.contentJson;
+    const md = serializeDocToMarkdown(title, docJson);
+    const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${title.replace(/[^\w-]+/g, '_').slice(0, 60) || 'note'}.md`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    setMenuOpen(false);
+    onShowToast?.('Exported Markdown');
+  };
+
+  const filteredSlash = SLASH_ITEMS.filter((it) => {
+    if (!insertFilter.trim()) return true;
+    const q = insertFilter.toLowerCase();
+    return it.label.toLowerCase().includes(q) || it.desc.toLowerCase().includes(q);
+  });
+
+  const pendingSync = getPendingNotesSyncCount();
+
+  return (
+    <div className="note-page">
+      {/* Hidden file picker for image uploads */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/png,image/jpeg,image/webp,image/gif"
+        multiple
+        style={{ display: 'none' }}
+        onChange={(e) => {
+          const files = Array.from(e.target.files || []);
+          const target = pendingImagePosRef.current;
+          pendingImagePosRef.current = null;
+          if (files.length && editor) {
+            if (mode !== 'edit') setMode('edit');
+            insertImageFiles(editor, files, target);
+          }
+          e.target.value = '';
+        }}
+      />
+
+      {/* Top Navigation */}
+      <header className="note-topbar">
+        <div className="note-topbar-left">
+          <button
+            type="button"
+            className="notes-icon-btn"
+            onClick={handleClose}
+            aria-label="Back to chapter"
+          >
+            <ArrowLeft size={20} />
+          </button>
+          <span className="note-breadcrumb">
+            {subjectName} / {chapterName}
+          </span>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: '2px', flexShrink: 0 }}>
+          <span className="note-save-pill">
+            {saveState === 'saving'
+              ? 'Saving…'
+              : saveState === 'unsaved'
+              ? 'Editing'
+              : pendingSync > 0
+              ? `Pending (${pendingSync})`
+              : 'Saved'}
+          </span>
+          <button
+            type="button"
+            className="notes-icon-btn"
+            onClick={() => onToggleStar(latestNoteRef.current)}
+            aria-label={note.is_starred ? 'Remove star' : 'Star for exam'}
+            title={note.is_starred ? 'Starred for exam' : 'Star for exam'}
+          >
+            <Star
+              size={19}
+              color={note.is_starred ? 'var(--bookmark)' : 'var(--text-body)'}
+              fill={note.is_starred ? 'var(--bookmark)' : 'none'}
+            />
+          </button>
+          <button
+            type="button"
+            className={`note-mode-btn${mode === 'edit' ? ' is-reading' : ''}`}
+            onClick={handleToggleMode}
+          >
+            {mode === 'edit' ? <Eye size={15} /> : <Edit3 size={15} />}
+            <span>{mode === 'edit' ? 'Done' : 'Edit'}</span>
+          </button>
+          <button
+            type="button"
+            className="notes-icon-btn"
+            onClick={() => setMenuOpen(true)}
+            aria-label="Note actions"
+          >
+            <MoreVertical size={19} />
+          </button>
+        </div>
+      </header>
+
+      {/* Scrollable Document Area */}
+      <div
+        ref={scrollRef}
+        className="note-scroll"
+        onScroll={(e) => {
+          try {
+            localStorage.setItem(getScrollKey(note.id), String(Math.round(e.currentTarget.scrollTop)));
+          } catch {
+            // ignore
+          }
+        }}
+      >
+        <article className="note-article">
+          {mode === 'edit' ? (
+            <textarea
+              ref={titleInputRef}
+              rows={1}
+              className="note-title-input"
+              value={title}
+              placeholder="Note title…"
+              onChange={handleTitleChange}
+            />
+          ) : (
+            <h1 className="note-title-read">{title}</h1>
+          )}
+
+          <div className="note-meta-line">
+            <span>{subjectName}</span>
+            <span>·</span>
+            <span>{chapterName}</span>
+            <span>·</span>
+            <span>Edited {formatRelativeTime(note.updated_at)}</span>
+            {note.is_pinned && (
+              <>
+                <span>·</span>
+                <span style={{ color: 'var(--accent)' }}>Pinned</span>
+              </>
+            )}
+          </div>
+
+          <NoteModeContext.Provider value={mode}>
+            <EditorContent editor={editor} />
+          </NoteModeContext.Provider>
+        </article>
+      </div>
+
+      {/* Mobile & Desktop Sticky Formatting Toolbar (Edit Mode only, 44px touch targets) */}
+      {mode === 'edit' && editor && (
+        <div className="note-editor-toolbar" role="toolbar" aria-label="Formatting toolbar">
+          <button
+            type="button"
+            className="note-tb-btn"
+            onClick={() => { setInsertFilter(''); setInsertSheetOpen(true); }}
+            aria-label="Insert block"
+            title="Insert block (/)"
+          >
+            <Plus size={19} color="var(--accent)" />
+          </button>
+          <div className="note-tb-sep" />
+          <button
+            type="button"
+            className={`note-tb-btn${editor.isActive('bold') ? ' is-active' : ''}`}
+            onClick={() => editor.chain().focus().toggleBold().run()}
+            aria-label="Bold"
+          >
+            <Bold size={18} />
+          </button>
+          <button
+            type="button"
+            className={`note-tb-btn${editor.isActive('italic') ? ' is-active' : ''}`}
+            onClick={() => editor.chain().focus().toggleItalic().run()}
+            aria-label="Italic"
+          >
+            <Italic size={18} />
+          </button>
+          <button
+            type="button"
+            className={`note-tb-btn${editor.isActive('underline') ? ' is-active' : ''}`}
+            onClick={() => editor.chain().focus().toggleUnderline().run()}
+            aria-label="Underline"
+          >
+            <UnderlineIcon size={18} />
+          </button>
+          <button
+            type="button"
+            className={`note-tb-btn${editor.isActive('strike') ? ' is-active' : ''}`}
+            onClick={() => editor.chain().focus().toggleStrike().run()}
+            aria-label="Strikethrough"
+          >
+            <Strikethrough size={18} />
+          </button>
+          <button
+            type="button"
+            className={`note-tb-btn${editor.isActive('heading', { level: 2 }) ? ' is-active' : ''}`}
+            onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}
+            aria-label="Heading"
+          >
+            <Heading2 size={18} />
+          </button>
+          <button
+            type="button"
+            className={`note-tb-btn${editor.isActive('highlight') ? ' is-active' : ''}`}
+            onClick={() => editor.chain().focus().toggleHighlight().run()}
+            aria-label="Highlight"
+          >
+            <Highlighter size={18} />
+          </button>
+          <div className="note-tb-sep" />
+          <button
+            type="button"
+            className={`note-tb-btn${editor.isActive('bulletList') ? ' is-active' : ''}`}
+            onClick={() => editor.chain().focus().toggleBulletList().run()}
+            aria-label="Bullet list"
+          >
+            <List size={18} />
+          </button>
+          <button
+            type="button"
+            className={`note-tb-btn${editor.isActive('orderedList') ? ' is-active' : ''}`}
+            onClick={() => editor.chain().focus().toggleOrderedList().run()}
+            aria-label="Numbered list"
+          >
+            <ListOrdered size={18} />
+          </button>
+          <button
+            type="button"
+            className={`note-tb-btn${editor.isActive('taskList') ? ' is-active' : ''}`}
+            onClick={() => editor.chain().focus().toggleTaskList().run()}
+            aria-label="Checklist"
+          >
+            <CheckSquare size={18} />
+          </button>
+          <div className="note-tb-sep" />
+          <button
+            type="button"
+            className="note-tb-btn"
+            onClick={() => { pendingImagePosRef.current = null; fileInputRef.current?.click(); }}
+            aria-label="Insert image"
+          >
+            <ImagePlus size={18} />
+          </button>
+          <button
+            type="button"
+            className="note-tb-btn"
+            onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}
+            aria-label="Insert table"
+          >
+            <TableIcon size={18} />
+          </button>
+          <button
+            type="button"
+            className="note-tb-btn"
+            onClick={() => editor.chain().focus().insertContent({ type: 'mathBlock', attrs: { latex: '' } }).run()}
+            aria-label="Insert equation"
+          >
+            <Sigma size={18} />
+          </button>
+          <button
+            type="button"
+            className="note-tb-btn"
+            onClick={() => editor.chain().focus().setCodeBlock({ language: 'c' }).run()}
+            aria-label="Insert code block"
+          >
+            <Code2 size={18} />
+          </button>
+          <div className="note-tb-sep" />
+          <button
+            type="button"
+            className="note-tb-btn"
+            onClick={() => editor.chain().focus().undo().run()}
+            disabled={!editor.can().undo()}
+            aria-label="Undo"
+          >
+            <Undo2 size={18} />
+          </button>
+          <button
+            type="button"
+            className="note-tb-btn"
+            onClick={() => editor.chain().focus().redo().run()}
+            disabled={!editor.can().redo()}
+            aria-label="Redo"
+          >
+            <Redo2 size={18} />
+          </button>
+        </div>
+      )}
+
+      {/* Insert / Slash Command Sheet */}
+      {insertSheetOpen && (
+        <div className="notes-sheet-backdrop" onClick={() => setInsertSheetOpen(false)}>
+          <div className="notes-sheet-card" onClick={(e) => e.stopPropagation()}>
+            <div className="notes-sheet-head">
+              <span>Insert Block</span>
+              <button type="button" className="notes-icon-btn" onClick={() => setInsertSheetOpen(false)}>
+                <X size={18} />
+              </button>
+            </div>
+            <div style={{ padding: '10px 14px', borderBottom: '1px solid #292B30' }}>
+              <input
+                type="text"
+                autoFocus
+                placeholder="Filter blocks (heading, image, equation, table…)"
+                value={insertFilter}
+                onChange={(e) => setInsertFilter(e.target.value)}
+                style={{
+                  width: '100%',
+                  background: '#0D0E12',
+                  border: '1px solid #292B30',
+                  borderRadius: '8px',
+                  padding: '9px 12px',
+                  color: '#F5F3ED',
+                  fontSize: '13.5px',
+                  outline: 'none'
+                }}
+              />
+            </div>
+            <div style={{ overflowY: 'auto' }}>
+              {filteredSlash.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className="notes-slash-item"
+                    onClick={() => applySlashCommand(item.id)}
+                  >
+                    <span className="notes-slash-icon">
+                      <Icon size={16} />
+                    </span>
+                    <div>
+                      <div style={{ fontSize: '14px', fontWeight: 600 }}>{item.label}</div>
+                      <div style={{ fontSize: '12px', color: '#A1A1AA' }}>{item.desc}</div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Note Actions Sheet (3-dot menu) */}
+      {menuOpen && (
+        <div className="notes-sheet-backdrop" onClick={() => setMenuOpen(false)}>
+          <div className="notes-sheet-card" onClick={(e) => e.stopPropagation()}>
+            <div className="notes-sheet-head">
+              <span>Note Actions</span>
+              <button type="button" className="notes-icon-btn" onClick={() => setMenuOpen(false)}>
+                <X size={18} />
+              </button>
+            </div>
+            <div style={{ overflowY: 'auto' }}>
+              <button
+                type="button"
+                className="notes-slash-item"
+                onClick={() => { onTogglePin(latestNoteRef.current); setMenuOpen(false); }}
+              >
+                <span className="notes-slash-icon"><Pin size={16} /></span>
+                <div>{note.is_pinned ? 'Unpin note' : 'Pin note to top'}</div>
+              </button>
+              <button
+                type="button"
+                className="notes-slash-item"
+                onClick={() => {
+                  setMode('edit');
+                  setPasteText('');
+                  setPasteModalMode('markdown');
+                  setMenuOpen(false);
+                }}
+              >
+                <span className="notes-slash-icon"><FileCode2 size={16} /></span>
+                <div>
+                  <div style={{ fontSize: '14px', fontWeight: 600 }}>Paste Markdown</div>
+                  <div style={{ fontSize: '12px', color: '#A1A1AA' }}>Convert ChatGPT Markdown to rich blocks</div>
+                </div>
+              </button>
+              <button
+                type="button"
+                className="notes-slash-item"
+                onClick={() => {
+                  setMode('edit');
+                  setPasteText('');
+                  setPasteModalMode('plain');
+                  setMenuOpen(false);
+                }}
+              >
+                <span className="notes-slash-icon"><ClipboardType size={16} /></span>
+                <div>Paste as plain text</div>
+              </button>
+              <button
+                type="button"
+                className="notes-slash-item"
+                onClick={() => {
+                  setMode('edit');
+                  pendingImagePosRef.current = null;
+                  setMenuOpen(false);
+                  fileInputRef.current?.click();
+                }}
+              >
+                <span className="notes-slash-icon"><ImagePlus size={16} /></span>
+                <div>Insert image / screenshot</div>
+              </button>
+              <button
+                type="button"
+                className="notes-slash-item"
+                onClick={handleExportMarkdown}
+              >
+                <span className="notes-slash-icon"><Download size={16} /></span>
+                <div>Export note as .md</div>
+              </button>
+              <button
+                type="button"
+                className="notes-slash-item"
+                onClick={() => { onDuplicateNote(latestNoteRef.current); setMenuOpen(false); }}
+              >
+                <span className="notes-slash-icon"><Copy size={16} /></span>
+                <div>Duplicate note</div>
+              </button>
+              <button
+                type="button"
+                className="notes-slash-item"
+                style={{ color: 'var(--danger)' }}
+                onClick={() => {
+                  setMenuOpen(false);
+                  if (window.confirm(`Move "${title}" to Trash?`)) {
+                    onDeleteNote(note.id);
+                  }
+                }}
+              >
+                <span className="notes-slash-icon" style={{ color: 'var(--danger)' }}><Trash2 size={16} /></span>
+                <div>Move to Trash</div>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Explicit Paste Markdown / Paste Plain Modal */}
+      {pasteModalMode && (
+        <div className="notes-sheet-backdrop" onClick={() => setPasteModalMode(null)}>
+          <div className="notes-sheet-card" onClick={(e) => e.stopPropagation()}>
+            <div className="notes-sheet-head">
+              <span>{pasteModalMode === 'markdown' ? 'Paste Markdown' : 'Paste as Plain Text'}</span>
+              <button type="button" className="notes-icon-btn" onClick={() => setPasteModalMode(null)}>
+                <X size={18} />
+              </button>
+            </div>
+            <div style={{ padding: '14px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <textarea
+                rows={8}
+                data-raw-paste="true"
+                autoFocus
+                placeholder={
+                  pasteModalMode === 'markdown'
+                    ? 'Paste ChatGPT Markdown, tables, LaTeX, or ```mermaid blocks…'
+                    : 'Paste raw plain text without formatting…'
+                }
+                value={pasteText}
+                onChange={(e) => setPasteText(e.target.value)}
+                style={{
+                  width: '100%',
+                  background: '#0D0E12',
+                  color: '#EDEDED',
+                  border: '1px solid #292B30',
+                  borderRadius: '10px',
+                  padding: '10px 12px',
+                  fontFamily: 'var(--font-mono)',
+                  fontSize: '12.5px',
+                  outline: 'none'
+                }}
+              />
+              <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
+                <button type="button" className="notes-ghost-btn" onClick={() => setPasteModalMode(null)}>
+                  Cancel
+                </button>
+                <button type="button" className="notes-primary-btn" onClick={handleApplyPasteModal}>
+                  Insert into Note
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Fullscreen Image Lightbox */}
+      {lightbox && (
+        <div className="notes-lightbox" onClick={() => setLightbox(null)}>
+          <button
+            type="button"
+            className="notes-lightbox-close"
+            onClick={() => setLightbox(null)}
+            aria-label="Close zoom"
+          >
+            <X size={20} />
+          </button>
+          <img src={lightbox.src} alt={lightbox.caption || 'Zoomed diagram'} onClick={(e) => e.stopPropagation()} />
+          {lightbox.caption && (
+            <div style={{ color: '#A1A1AA', fontSize: '13.5px', textAlign: 'center', maxWidth: '720px' }}>
+              {lightbox.caption}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

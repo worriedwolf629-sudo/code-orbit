@@ -1,0 +1,1167 @@
+/* ============================================================================
+   CodeOrbit Academic Notes Vault — ChatGPT-style Reading & Notion-like Editing
+   ============================================================================ */
+
+.notes-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+  min-width: 0;
+}
+
+.notes-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.notes-page-title {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  color: var(--text-primary);
+}
+
+.notes-sub-label {
+  margin: 0 0 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-dim);
+}
+
+.notes-primary-btn {
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: var(--radius-m);
+  background: var(--accent);
+  color: var(--accent-text);
+  font-size: 13px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.notes-primary-btn:active {
+  background: var(--accent-pressed);
+}
+
+.notes-ghost-btn {
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: var(--radius-m);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.notes-icon-btn {
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: var(--radius-m);
+  background: transparent;
+  color: var(--text-body);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.notes-icon-btn:hover {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+}
+
+.notes-search-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-m);
+  padding: 0 12px;
+  min-height: 44px;
+}
+
+.notes-search-bar input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--text-primary);
+  font-size: 14px;
+}
+
+.notes-list-group {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-l);
+  overflow: hidden;
+}
+
+.notes-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+  min-height: 58px;
+  transition: background-color 0.12s ease;
+}
+
+.notes-row:last-child {
+  border-bottom: none;
+}
+
+.notes-row:hover {
+  background: var(--bg-raised);
+}
+
+.notes-row-title {
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  line-height: 1.35;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.notes-row-meta {
+  font-size: 12px;
+  color: var(--text-dim);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.notes-empty {
+  background: var(--bg-surface);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-l);
+  padding: 36px 20px;
+  text-align: center;
+  color: var(--text-body);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.notes-chapter-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-l);
+  overflow: hidden;
+}
+
+.notes-chapter-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px 8px 12px;
+  min-height: 50px;
+  background: var(--bg-surface);
+}
+
+.notes-chapter-body {
+  border-top: 1px solid var(--border);
+  background: var(--bg-base);
+}
+
+/* ============================================================================
+   Full-screen Note Reader / Editor Page
+   ============================================================================ */
+
+.note-page {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  background: var(--bg-base);
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100dvh;
+  overflow: hidden;
+  animation: pageIn 0.14s ease forwards;
+}
+
+.note-topbar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 52px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-base);
+}
+
+.note-topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.note-breadcrumb {
+  font-size: 13px;
+  color: var(--text-body);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.note-save-pill {
+  font-size: 11.5px;
+  color: var(--text-dim);
+  white-space: nowrap;
+  padding: 0 4px;
+}
+
+.note-mode-btn {
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: var(--accent);
+  color: var(--accent-text);
+  white-space: nowrap;
+}
+
+.note-mode-btn.is-reading {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  color: var(--text-primary);
+}
+
+.note-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+
+.note-article {
+  width: 100%;
+  max-width: 800px;
+  margin: 0 auto;
+  padding: 20px 16px 96px;
+}
+
+@media (min-width: 768px) {
+  .note-article {
+    padding: 32px 28px 120px;
+  }
+}
+
+.note-title-input {
+  width: 100%;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: #EDEDED;
+  font-family: var(--font-sans);
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.025em;
+  margin: 0 0 14px;
+  padding: 0;
+  resize: none;
+  overflow: hidden;
+}
+
+.note-title-read {
+  margin: 0 0 10px;
+  color: #EDEDED;
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.025em;
+  overflow-wrap: break-word;
+}
+
+.note-meta-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  color: #A1A1AA;
+  margin-bottom: 22px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid #292B30;
+}
+
+/* ============================================================================
+   ProseMirror / ChatGPT-Style Academic Document Typography
+   ============================================================================ */
+
+.note-prose.ProseMirror {
+  outline: none;
+  font-family: 'Geist Sans', Inter, system-ui, -apple-system, sans-serif;
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 1.7;
+  color: #EDEDED;
+  overflow-wrap: break-word;
+  word-break: normal;
+  min-height: 240px;
+}
+
+.note-prose.ProseMirror p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  color: #797D86;
+  pointer-events: none;
+  height: 0;
+}
+
+.note-prose.ProseMirror > * + * {
+  margin-top: 14px;
+}
+
+.note-prose.ProseMirror h1 {
+  margin-top: 28px;
+  margin-bottom: 10px;
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1.28;
+  letter-spacing: -0.02em;
+  color: #F5F3ED;
+}
+
+.note-prose.ProseMirror h2 {
+  margin-top: 26px;
+  margin-bottom: 8px;
+  font-size: 21px;
+  font-weight: 650;
+  line-height: 1.32;
+  letter-spacing: -0.015em;
+  color: #F5F3ED;
+}
+
+.note-prose.ProseMirror h3 {
+  margin-top: 22px;
+  margin-bottom: 6px;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.38;
+  color: #F5F3ED;
+}
+
+.note-prose.ProseMirror h4 {
+  margin-top: 18px;
+  margin-bottom: 4px;
+  font-size: 16px;
+  font-weight: 600;
+  color: #F5F3ED;
+}
+
+.note-prose.ProseMirror strong {
+  font-weight: 600;
+  color: #FFFFFF;
+}
+
+.note-prose.ProseMirror em {
+  font-style: italic;
+}
+
+.note-prose.ProseMirror a {
+  color: #D9FF80;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.note-prose.ProseMirror mark {
+  background: rgba(217, 255, 128, 0.24);
+  color: #F5F3ED;
+  padding: 1px 4px;
+  border-radius: 4px;
+}
+
+.note-prose.ProseMirror code:not(pre code) {
+  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  font-size: 0.87em;
+  background: #191B20;
+  border: 1px solid #292B30;
+  padding: 1px 5px;
+  border-radius: 5px;
+  color: #E6EDF3;
+}
+
+.note-prose.ProseMirror ul,
+.note-prose.ProseMirror ol {
+  padding-left: 24px;
+  margin: 12px 0;
+}
+
+.note-prose.ProseMirror ul {
+  list-style-type: disc;
+}
+
+.note-prose.ProseMirror ul ul {
+  list-style-type: circle;
+  margin-top: 6px;
+}
+
+.note-prose.ProseMirror ol {
+  list-style-type: decimal;
+}
+
+.note-prose.ProseMirror li {
+  margin: 6px 0;
+  line-height: 1.7;
+}
+
+.note-prose.ProseMirror li > p {
+  margin: 0;
+}
+
+.note-prose.ProseMirror ul[data-type="taskList"] {
+  list-style: none;
+  padding-left: 4px;
+}
+
+.note-prose.ProseMirror ul[data-type="taskList"] li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.note-prose.ProseMirror ul[data-type="taskList"] li > label {
+  margin-top: 4px;
+  flex-shrink: 0;
+}
+
+.note-prose.ProseMirror ul[data-type="taskList"] input[type="checkbox"] {
+  width: 17px;
+  height: 17px;
+  accent-color: #D9FF80;
+  cursor: pointer;
+}
+
+.note-prose.ProseMirror blockquote {
+  border-left: 3px solid #3A3D45;
+  padding: 4px 0 4px 16px;
+  color: #A1A1AA;
+  margin: 16px 0;
+}
+
+.note-prose.ProseMirror hr {
+  border: none;
+  border-top: 1px solid #292B30;
+  margin: 26px 0;
+}
+
+/* Tables */
+.note-prose.ProseMirror .tableWrapper {
+  overflow-x: auto;
+  margin: 18px 0;
+  border: 1px solid #292B30;
+  border-radius: 10px;
+}
+
+.note-prose.ProseMirror table {
+  border-collapse: collapse;
+  width: 100%;
+  min-width: 320px;
+  font-size: 14.5px;
+  line-height: 1.5;
+}
+
+.note-prose.ProseMirror th,
+.note-prose.ProseMirror td {
+  border: 1px solid #292B30;
+  padding: 9px 12px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.note-prose.ProseMirror th {
+  background: #191B20;
+  color: #F5F3ED;
+  font-weight: 600;
+}
+
+.note-prose.ProseMirror td {
+  background: #0D0E12;
+  color: #EDEDED;
+}
+
+/* ============================================================================
+   Custom Block Styles (Callout, Code, Math, Mermaid, Image, Toggle)
+   ============================================================================ */
+
+.note-mini-btn {
+  min-height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+  background: transparent;
+  border: 1px solid transparent;
+  color: #A1A1AA;
+  font-size: 12px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.note-mini-btn:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: #EDEDED;
+}
+
+.note-mini-btn.is-active {
+  border-color: #D9FF80;
+  color: #D9FF80;
+}
+
+.note-mini-btn.is-accent {
+  background: #D9FF80;
+  color: #101109;
+  font-weight: 600;
+}
+
+.note-mini-btn.is-danger:hover {
+  color: #FF6B6B;
+  background: rgba(255, 107, 107, 0.12);
+}
+
+.note-block-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  background: #191B20;
+  border-bottom: 1px solid #292B30;
+}
+
+.note-block-label {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: #A1A1AA;
+}
+
+/* Callout */
+.note-callout {
+  background: #191B20;
+  border: 1px solid #292B30;
+  border-left: 3px solid #D9FF80;
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin: 18px 0;
+}
+
+.note-callout.is-warning {
+  border-left-color: #F5B942;
+}
+
+.note-callout.is-note {
+  border-left-color: #61AFEF;
+}
+
+.note-callout.is-tip {
+  border-left-color: #98C379;
+}
+
+.note-callout-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #D9FF80;
+  margin-bottom: 6px;
+}
+
+.note-callout.is-warning .note-callout-head { color: #F5B942; }
+.note-callout.is-note .note-callout-head { color: #61AFEF; }
+.note-callout.is-tip .note-callout-head { color: #98C379; }
+
+.note-callout-title-input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: inherit;
+  font-weight: 600;
+  font-size: 13.5px;
+}
+
+.note-callout-variant {
+  font-size: 11.5px;
+  border: 1px solid #292B30;
+  border-radius: 6px;
+  padding: 2px 22px 2px 6px;
+}
+
+.note-callout-body p {
+  margin: 4px 0;
+  font-size: 15px;
+}
+
+/* Code Block (Exact ChatGPT Monospace Typography) */
+.note-code-block {
+  border: 1px solid #292B30;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #0D0E12;
+  margin: 18px 0;
+}
+
+.note-code-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px 6px 14px;
+  background: #191B20;
+  border-bottom: 1px solid #292B30;
+}
+
+.note-code-lang {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: #A1A1AA;
+  text-transform: lowercase;
+}
+
+.note-code-pre {
+  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 20px;
+  letter-spacing: normal;
+  font-feature-settings: normal;
+  font-synthesis-weight: none;
+  font-variation-settings: "opsz" 12;
+  tab-size: 4;
+  color: #EDEDED;
+  white-space: pre;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  padding: 12px 16px;
+  margin: 0;
+  -webkit-font-smoothing: antialiased;
+  text-size-adjust: 100%;
+}
+
+.note-code-pre.is-wrap {
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  overflow-x: hidden;
+}
+
+.note-code-pre code {
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
+  tab-size: inherit;
+  background: transparent;
+  border: none;
+  padding: 0;
+  display: block;
+}
+
+.note-code-line {
+  display: block;
+  min-height: 20px;
+  white-space: pre;
+}
+
+.note-code-pre.is-wrap .note-code-line {
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+
+/* Math */
+.note-math-inline {
+  display: inline;
+  padding: 0 2px;
+}
+
+.note-math-inline.is-editable {
+  cursor: pointer;
+  border-radius: 4px;
+}
+
+.note-math-inline.is-editable:hover {
+  background: rgba(217, 255, 128, 0.12);
+}
+
+.note-math-inline-editor input {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  background: #191B20;
+  color: #EDEDED;
+  border: 1px solid #D9FF80;
+  border-radius: 6px;
+  padding: 2px 6px;
+  min-width: 110px;
+}
+
+.note-math-block {
+  margin: 18px 0;
+  border: 1px solid #292B30;
+  border-radius: 10px;
+  background: #191B20;
+  overflow: hidden;
+}
+
+.note-math-display {
+  padding: 14px 16px;
+  overflow-x: auto;
+  text-align: center;
+  color: #EDEDED;
+}
+
+.note-math-display.is-editable {
+  cursor: pointer;
+}
+
+.note-math-display.is-editable:hover {
+  background: #202227;
+}
+
+.note-math-block-edit {
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.note-math-block-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  color: #A1A1AA;
+}
+
+.note-math-block-edit textarea {
+  width: 100%;
+  background: #0D0E12;
+  color: #EDEDED;
+  border: 1px solid #292B30;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  outline: none;
+}
+
+.note-math-preview {
+  background: #0D0E12;
+  border: 1px solid #292B30;
+  border-radius: 8px;
+  padding: 10px;
+  overflow-x: auto;
+  text-align: center;
+}
+
+.note-math-fallback {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  color: #F5B942;
+}
+
+/* Note Image & Diagram Placeholder */
+.note-image-figure {
+  margin: 20px 0;
+  display: flex;
+  justify-content: center;
+}
+
+.note-image-frame {
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.note-image-wrap {
+  position: relative;
+  border: 1px solid #292B30;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #191B20;
+}
+
+.note-image-wrap img {
+  display: block;
+  width: 100%;
+  height: auto;
+  cursor: zoom-in;
+}
+
+.note-image-zoom-btn {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  background: rgba(13, 14, 18, 0.78);
+  border: 1px solid #292B30;
+  color: #EDEDED;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.note-image-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  background: #191B20;
+  border: 1px solid #292B30;
+  border-radius: 8px;
+  padding: 4px;
+}
+
+.note-image-caption {
+  text-align: center;
+  font-size: 12.5px;
+  color: #A1A1AA;
+}
+
+.note-image-caption-input {
+  width: 100%;
+  text-align: center;
+  background: transparent;
+  border: none;
+  border-bottom: 1px dashed #292B30;
+  color: #A1A1AA;
+  font-size: 12.5px;
+  padding: 4px;
+  outline: none;
+}
+
+.note-image-missing {
+  border: 1px dashed #292B30;
+  border-radius: 10px;
+  background: #191B20;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: #A1A1AA;
+}
+
+.note-diagram-placeholder {
+  margin: 18px 0;
+}
+
+.note-diagram-ph-inner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  border: 1px dashed #3A3D45;
+  border-radius: 10px;
+  background: #191B20;
+  padding: 14px;
+}
+
+.note-diagram-ph-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: #EDEDED;
+}
+
+.note-diagram-ph-sub {
+  font-size: 12px;
+  color: #A1A1AA;
+  margin-top: 2px;
+}
+
+/* Mermaid */
+.note-mermaid-block {
+  margin: 18px 0;
+  border: 1px solid #292B30;
+  border-radius: 10px;
+  background: #191B20;
+  overflow: hidden;
+}
+
+.note-mermaid-source {
+  width: 100%;
+  background: #0D0E12;
+  color: #EDEDED;
+  border: none;
+  outline: none;
+  padding: 12px 14px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 20px;
+  resize: vertical;
+}
+
+.note-mermaid-svg {
+  padding: 14px;
+  overflow-x: auto;
+  display: flex;
+  justify-content: center;
+  background: #0D0E12;
+}
+
+.note-mermaid-svg svg {
+  max-width: 100%;
+  height: auto;
+}
+
+.note-mermaid-err {
+  padding: 14px;
+  font-size: 12.5px;
+  color: #F5B942;
+}
+
+/* Toggle Section */
+.note-toggle {
+  margin: 16px 0;
+  border: 1px solid #292B30;
+  border-radius: 10px;
+  background: #191B20;
+  overflow: hidden;
+}
+
+.note-toggle-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px 6px 4px;
+  min-height: 44px;
+}
+
+.note-toggle-btn {
+  width: 36px;
+  height: 36px;
+  background: transparent;
+  color: #A1A1AA;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.note-toggle-title-input,
+.note-toggle-title-text {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: none;
+  outline: none;
+  text-align: left;
+  color: #F5F3ED;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.note-toggle-body {
+  padding: 4px 14px 12px 36px;
+  border-top: 1px solid #292B30;
+  background: #0D0E12;
+}
+
+/* ============================================================================
+   Sticky Mobile Formatting Toolbar (44px touch targets) + Slash Menu
+   ============================================================================ */
+
+.note-editor-toolbar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 8px calc(4px + env(safe-area-inset-bottom, 0px));
+  background: #191B20;
+  border-top: 1px solid #292B30;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.note-editor-toolbar::-webkit-scrollbar {
+  display: none;
+}
+
+.note-tb-btn {
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 9px;
+  background: transparent;
+  color: #A1A1AA;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.note-tb-btn:hover {
+  background: #202227;
+  color: #EDEDED;
+}
+
+.note-tb-btn.is-active {
+  background: rgba(217, 255, 128, 0.14);
+  color: #D9FF80;
+}
+
+.note-tb-sep {
+  width: 1px;
+  height: 22px;
+  background: #292B30;
+  margin: 0 4px;
+  flex-shrink: 0;
+}
+
+/* Slash Command / Insert Menu Sheet */
+.notes-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 210;
+  background: rgba(0, 0, 0, 0.65);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.notes-sheet-card {
+  width: 100%;
+  max-width: 480px;
+  max-height: 78dvh;
+  background: #191B20;
+  border-top: 1px solid #292B30;
+  border-radius: 18px 18px 0 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+@media (min-width: 641px) {
+  .notes-sheet-backdrop {
+    align-items: center;
+    padding: 20px;
+  }
+  .notes-sheet-card {
+    border: 1px solid #292B30;
+    border-radius: 16px;
+  }
+}
+
+.notes-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  border-bottom: 1px solid #292B30;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: #F5F3ED;
+}
+
+.notes-slash-item {
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 14px;
+  background: transparent;
+  border-bottom: 1px solid #292B30;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  color: #EDEDED;
+}
+
+.notes-slash-item:hover {
+  background: #202227;
+}
+
+.notes-slash-item:last-child {
+  border-bottom: none;
+}
+
+.notes-slash-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  background: #0D0E12;
+  border: 1px solid #292B30;
+  color: #D9FF80;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+/* Image Fullscreen Lightbox */
+.notes-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 250;
+  background: rgba(5, 6, 8, 0.94);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  gap: 14px;
+}
+
+.notes-lightbox img {
+  max-width: 100%;
+  max-height: calc(100dvh - 110px);
+  object-fit: contain;
+  border-radius: 8px;
+}
+
+.notes-lightbox-close {
+  position: fixed;
+  top: calc(12px + env(safe-area-inset-top, 0px));
+  right: 12px;
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  background: #191B20;
+  border: 1px solid #292B30;
+  color: #F5F3ED;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}

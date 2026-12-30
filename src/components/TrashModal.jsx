@@ -1,12 +1,21 @@
 import React, { useState, useEffect } from 'react';
-import { X, Trash2, RotateCcw } from 'lucide-react';
-import { getTrashSnippets, restoreSnippet, permanentlyDeleteSnippet } from '../utils/db';
+import { X, Trash2, RotateCcw, FileText, Code2 } from 'lucide-react';
+import {
+  getTrashSnippets,
+  restoreSnippet,
+  permanentlyDeleteSnippet,
+  getTrashNotes,
+  restoreNote,
+  permanentlyDeleteNote,
+  getAllNoteSubjectsRaw
+} from '../utils/db';
 
 export default function TrashModal({ onClose, subjects, onSnippetRestored, onShowToast }) {
   const [trashList, setTrashList] = useState([]);
+  const [noteTrashList, setNoteTrashList] = useState([]);
+  const [noteSubjects, setNoteSubjects] = useState([]);
   const [loading, setLoading] = useState(true);
 
-  // Close on Escape
   useEffect(() => {
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') onClose();
@@ -18,8 +27,14 @@ export default function TrashModal({ onClose, subjects, onSnippetRestored, onSho
   const loadTrash = async () => {
     setLoading(true);
     try {
-      const items = await getTrashSnippets();
-      setTrashList(items);
+      const [snips, notes, nSubs] = await Promise.all([
+        getTrashSnippets(),
+        getTrashNotes(),
+        getAllNoteSubjectsRaw()
+      ]);
+      setTrashList(snips);
+      setNoteTrashList(notes);
+      setNoteSubjects(nSubs);
     } catch (err) {
       console.error('Failed to load trash:', err);
     } finally {
@@ -31,7 +46,7 @@ export default function TrashModal({ onClose, subjects, onSnippetRestored, onSho
     loadTrash();
   }, []);
 
-  const handleRestore = async (snippet) => {
+  const handleRestoreSnippet = async (snippet) => {
     try {
       await restoreSnippet(snippet.id);
       setTrashList((prev) => prev.filter((s) => s.id !== snippet.id));
@@ -42,11 +57,12 @@ export default function TrashModal({ onClose, subjects, onSnippetRestored, onSho
     }
   };
 
-  const handlePermanentDelete = async (snippet) => {
+  const handlePermanentDeleteSnippet = async (snippet) => {
     if (window.confirm(`Permanently delete "${snippet.title}"? This cannot be undone.`)) {
       try {
         await permanentlyDeleteSnippet(snippet.id);
         setTrashList((prev) => prev.filter((s) => s.id !== snippet.id));
+        onSnippetRestored();
         onShowToast(`Permanently deleted "${snippet.title}"`);
       } catch (err) {
         alert(`Failed to delete: ${err.message}`);
@@ -54,10 +70,33 @@ export default function TrashModal({ onClose, subjects, onSnippetRestored, onSho
     }
   };
 
-  const getSubjectName = (subId) => {
-    const sub = subjects.find((s) => s.id === subId);
-    return sub ? sub.name : 'Unknown';
+  const handleRestoreNote = async (note) => {
+    try {
+      await restoreNote(note.id);
+      setNoteTrashList((prev) => prev.filter((n) => n.id !== note.id));
+      onSnippetRestored();
+      onShowToast(`Restored note "${note.title}"`);
+    } catch (err) {
+      alert(`Failed to restore note: ${err.message}`);
+    }
   };
+
+  const handlePermanentDeleteNote = async (note) => {
+    if (window.confirm(`Permanently delete note "${note.title}" and its attachments? This cannot be undone.`)) {
+      try {
+        await permanentlyDeleteNote(note.id);
+        setNoteTrashList((prev) => prev.filter((n) => n.id !== note.id));
+        onSnippetRestored();
+        onShowToast(`Permanently deleted "${note.title}"`);
+      } catch (err) {
+        alert(`Failed to delete note: ${err.message}`);
+      }
+    }
+  };
+
+  const getSubjectName = (subId) => subjects.find((s) => s.id === subId)?.name || 'Unknown';
+  const getNoteSubjectName = (subId) => noteSubjects.find((s) => s.id === subId)?.name || 'Notes';
+  const totalCount = trashList.length + noteTrashList.length;
 
   return (
     <div
@@ -89,7 +128,6 @@ export default function TrashModal({ onClose, subjects, onSnippetRestored, onSho
           overflow: 'hidden'
         }}
       >
-        {/* Header */}
         <div
           style={{
             padding: '14px 18px',
@@ -102,117 +140,171 @@ export default function TrashModal({ onClose, subjects, onSnippetRestored, onSho
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <Trash2 size={16} color="var(--danger)" />
-            <h3
-              style={{
-                margin: 0,
-                fontSize: '15px',
-                fontWeight: 600,
-                color: 'var(--text-primary)',
-                letterSpacing: '-0.02em'
-              }}
-            >
-              Trash ({trashList.length})
+            <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 600, color: 'var(--text-primary)' }}>
+              Trash ({totalCount})
             </h3>
           </div>
           <button
             onClick={onClose}
             aria-label="Close"
-            style={{
-              background: 'transparent',
-              color: 'var(--text-dim)',
-              padding: '6px',
-              borderRadius: 'var(--radius-s)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center'
-            }}
+            style={{ background: 'transparent', color: 'var(--text-dim)', padding: '6px', borderRadius: 'var(--radius-s)' }}
           >
             <X size={18} />
           </button>
         </div>
 
-        {/* List Body */}
         <div style={{ padding: '16px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '10px' }}>
           {loading ? (
             <div style={{ padding: '24px', textAlign: 'center', color: 'var(--text-dim)', fontSize: '13px' }}>
-              Loading trash...
+              Loading trash…
             </div>
-          ) : trashList.length === 0 ? (
+          ) : totalCount === 0 ? (
             <div style={{ padding: '36px 16px', textAlign: 'center', color: 'var(--text-dim)' }}>
               <Trash2 size={32} style={{ opacity: 0.3, marginBottom: '8px' }} />
-              <p style={{ margin: 0, fontSize: '13px' }}>Trash is empty. Deleted snippets will appear here.</p>
+              <p style={{ margin: 0, fontSize: '13px' }}>Trash is empty. Deleted snippets and notes will appear here.</p>
             </div>
           ) : (
-            trashList.map((snip) => (
-              <div
-                key={snip.id}
-                style={{
-                  background: 'var(--bg-base)',
-                  border: '1px solid var(--border)',
-                  borderRadius: 'var(--radius-m)',
-                  padding: '12px 14px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: '12px'
-                }}
-              >
-                <div style={{ minWidth: 0, flex: 1 }}>
-                  <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {snip.title}
+            <>
+              {noteTrashList.length > 0 && (
+                <div style={{ fontSize: '11px', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-dim)', marginTop: '2px' }}>
+                  Deleted Notes ({noteTrashList.length})
+                </div>
+              )}
+              {noteTrashList.map((note) => (
+                <div
+                  key={note.id}
+                  style={{
+                    background: 'var(--bg-base)',
+                    border: '1px solid var(--border)',
+                    borderRadius: 'var(--radius-m)',
+                    padding: '12px 14px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '12px'
+                  }}
+                >
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', fontWeight: 600, color: 'var(--text-primary)' }}>
+                      <FileText size={13} color="var(--accent)" />
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{note.title}</span>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '11px', color: 'var(--text-dim)', marginTop: '3px' }}>
+                      <span>{getNoteSubjectName(note.subjectId)}</span>
+                      <span>·</span>
+                      <span>Note</span>
+                      <span>·</span>
+                      <span>Deleted {note.deleted_at ? new Date(note.deleted_at).toLocaleDateString() : ''}</span>
+                    </div>
                   </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '11px', color: 'var(--text-dim)', marginTop: '3px' }}>
-                    <span>{getSubjectName(snip.subjectId)}</span>
-                    <span>·</span>
-                    <span style={{ textTransform: 'uppercase', fontFamily: 'var(--font-mono)' }}>{snip.language}</span>
-                    <span>·</span>
-                    <span>Deleted {snip.deleted_at ? new Date(snip.deleted_at).toLocaleDateString() : ''}</span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <button
+                      onClick={() => handleRestoreNote(note)}
+                      style={{
+                        minHeight: '36px',
+                        background: 'var(--bg-raised)',
+                        border: '1px solid var(--border)',
+                        borderRadius: 'var(--radius-s)',
+                        padding: '6px 12px',
+                        color: 'var(--text-primary)',
+                        fontSize: '12px',
+                        fontWeight: 500,
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '5px'
+                      }}
+                    >
+                      <RotateCcw size={13} color="var(--accent)" />
+                      <span>Restore</span>
+                    </button>
+                    <button
+                      onClick={() => handlePermanentDeleteNote(note)}
+                      title="Delete permanently"
+                      style={{
+                        minHeight: '36px',
+                        background: 'transparent',
+                        border: '1px solid var(--border)',
+                        borderRadius: 'var(--radius-s)',
+                        padding: '6px 10px',
+                        color: 'var(--danger)'
+                      }}
+                    >
+                      <Trash2 size={13} />
+                    </button>
                   </div>
                 </div>
+              ))}
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <button
-                    onClick={() => handleRestore(snip)}
-                    title="Restore snippet"
-                    style={{
-                      minHeight: '36px',
-                      background: 'var(--bg-raised)',
-                      border: '1px solid var(--border)',
-                      borderRadius: 'var(--radius-s)',
-                      padding: '6px 12px',
-                      color: 'var(--text-primary)',
-                      fontSize: '12px',
-                      fontWeight: 500,
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '5px'
-                    }}
-                  >
-                    <RotateCcw size={13} color="var(--accent)" />
-                    <span>Restore</span>
-                  </button>
-
-                  <button
-                    onClick={() => handlePermanentDelete(snip)}
-                    title="Delete permanently"
-                    style={{
-                      minHeight: '36px',
-                      background: 'transparent',
-                      border: '1px solid var(--border)',
-                      borderRadius: 'var(--radius-s)',
-                      padding: '6px 10px',
-                      color: 'var(--danger)',
-                      fontSize: '12px',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center'
-                    }}
-                  >
-                    <Trash2 size={13} />
-                  </button>
+              {trashList.length > 0 && (
+                <div style={{ fontSize: '11px', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-dim)', marginTop: noteTrashList.length ? '8px' : '2px' }}>
+                  Deleted Code Snippets ({trashList.length})
                 </div>
-              </div>
-            ))
+              )}
+              {trashList.map((snip) => (
+                <div
+                  key={snip.id}
+                  style={{
+                    background: 'var(--bg-base)',
+                    border: '1px solid var(--border)',
+                    borderRadius: 'var(--radius-m)',
+                    padding: '12px 14px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '12px'
+                  }}
+                >
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', fontWeight: 600, color: 'var(--text-primary)' }}>
+                      <Code2 size={13} color="var(--text-dim)" />
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{snip.title}</span>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '11px', color: 'var(--text-dim)', marginTop: '3px' }}>
+                      <span>{getSubjectName(snip.subjectId)}</span>
+                      <span>·</span>
+                      <span style={{ textTransform: 'uppercase', fontFamily: 'var(--font-mono)' }}>{snip.language}</span>
+                      <span>·</span>
+                      <span>Deleted {snip.deleted_at ? new Date(snip.deleted_at).toLocaleDateString() : ''}</span>
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <button
+                      onClick={() => handleRestoreSnippet(snip)}
+                      style={{
+                        minHeight: '36px',
+                        background: 'var(--bg-raised)',
+                        border: '1px solid var(--border)',
+                        borderRadius: 'var(--radius-s)',
+                        padding: '6px 12px',
+                        color: 'var(--text-primary)',
+                        fontSize: '12px',
+                        fontWeight: 500,
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '5px'
+                      }}
+                    >
+                      <RotateCcw size={13} color="var(--accent)" />
+                      <span>Restore</span>
+                    </button>
+                    <button
+                      onClick={() => handlePermanentDeleteSnippet(snip)}
+                      title="Delete permanently"
+                      style={{
+                        minHeight: '36px',
+                        background: 'transparent',
+                        border: '1px solid var(--border)',
+                        borderRadius: 'var(--radius-s)',
+                        padding: '6px 10px',
+                        color: 'var(--danger)'
+                      }}
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </>
           )}
         </div>
       </div>
