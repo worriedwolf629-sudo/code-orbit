@@ -64,7 +64,6 @@ export async function saveAttachmentBlob(blob, { noteId = '', mimeType = '', fil
     blob,
     storagePath: null,
     syncedLocal: false,
-    syncedCloud: false,
     created_at: now,
     updated_at: now,
     deleted_at: null

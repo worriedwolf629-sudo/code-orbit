@@ -173,8 +173,7 @@ export function parseBackupPreview(jsonString) {
       .map((a) => ({
         ...a,
         blob: a.base64 ? base64ToBlob(a.base64, a.mimeType || 'image/png') : null,
-        syncedLocal: false,
-        syncedCloud: false
+        syncedLocal: false
       }));
 
     const sampleTitles = repairedSnippets.slice(0, 4).map((s) => s.title);

@@ -71,7 +71,6 @@ export default function Navbar({
   setActiveSubjectId,
   snippets,
   syncStatus = 'offline',
-  user = null,
   onManualSync,
   onOpenSubjectModal,
   onDeleteSubject,
@@ -117,8 +116,8 @@ export default function Navbar({
       default:
         return {
           dotColor: 'var(--text-dim)',
-          label: user ? 'Offline' : 'Local',
-          title: user ? 'Offline (cached locally)' : 'Saved locally — tap to pair'
+          label: 'Local',
+          title: 'Saved locally — tap to pair with laptop'
         };
     }
   };

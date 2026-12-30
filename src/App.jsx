@@ -12,7 +12,6 @@ import NewSnippetModal from './components/NewSnippetModal';
 import SubjectModal from './components/SubjectModal';
 import BackupModal from './components/BackupModal';
 import PhoneConnectModal from './components/PhoneConnectModal';
-import AuthModal from './components/AuthModal';
 import TrashModal from './components/TrashModal';
 import Toast from './components/Toast';
 import { INITIAL_SUBJECTS, INITIAL_SNIPPETS } from './data/initialData';
@@ -39,7 +38,6 @@ import {
 } from './utils/syncEngine';
 import { recordChangeAndCheckAutoBackup } from './utils/backupService';
 import { cleanPastedContent } from './utils/clipboardClean';
-import { supabase } from './utils/supabaseClient';
 
 export default function App() {
   const [subjects, setSubjects] = useState([]);
@@ -50,7 +48,6 @@ export default function App() {
     setActiveSubjectId(subId);
   };
   const [syncStatus, setSyncStatus] = useState('offline');
-  const [user, setUser] = useState(null);
 
   // Views: 'list' (Serial Wise List), 'notes' (Academic Notes Vault), 'revision' (Recall), or 'settings'
   const [activeView, setActiveView] = useState('list');
@@ -62,7 +59,6 @@ export default function App() {
   const [isSubjectModalOpen, setIsSubjectModalOpen] = useState(false);
   const [isBackupModalOpen, setIsBackupModalOpen] = useState(false);
   const [isPhoneModalOpen, setIsPhoneModalOpen] = useState(false);
-  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [isTrashModalOpen, setIsTrashModalOpen] = useState(false);
 
   // Toast
@@ -103,15 +99,7 @@ export default function App() {
 
       await reloadFromLocalDB();
 
-      // Check auth session
-      if (supabase) {
-        const { data } = await supabase.auth.getUser();
-        if (data?.user && isMounted) {
-          setUser(data.user);
-        }
-      }
-
-      // Initialize background sync & realtime listeners
+      // Initialize local LAN / USB sync engine
       initSyncEngine();
     }
 
@@ -390,13 +378,13 @@ export default function App() {
 
   const handleManualSync = async () => {
     const mode = getActiveSyncMode();
-    if (mode === 'none' || (mode === 'cloud' && !user)) {
+    if (mode === 'none') {
       setIsPhoneModalOpen(true);
       return;
     }
     const success = await triggerSync();
     if (success) {
-      showToast(mode === 'local' ? 'Synced with laptop vault' : 'Cloud sync complete');
+      showToast('Synced with laptop vault');
       await reloadFromLocalDB();
     } else {
       showToast('Offline — changes saved locally');
@@ -414,7 +402,6 @@ export default function App() {
         setActiveSubjectId={handleSelectSubjectTab}
         snippets={snippets}
         syncStatus={syncStatus}
-        user={user}
         onManualSync={handleManualSync}
         onOpenSubjectModal={() => setIsSubjectModalOpen(true)}
         onDeleteSubject={handleDeleteSubject}
@@ -473,13 +460,11 @@ export default function App() {
         ) : activeView === 'settings' ? (
           <SettingsView
             syncStatus={syncStatus}
-            user={user}
             trashCount={trashCount}
             subjectsCount={subjects.length}
             snippetsCount={snippets.length}
             onManualSync={handleManualSync}
             onOpenPhoneModal={() => setIsPhoneModalOpen(true)}
-            onOpenAuthModal={() => setIsAuthModalOpen(true)}
             onOpenSubjectModal={() => setIsSubjectModalOpen(true)}
             onOpenBackupModal={() => setIsBackupModalOpen(true)}
             onOpenTrashModal={() => setIsTrashModalOpen(true)}
@@ -563,16 +548,6 @@ export default function App() {
             await reloadFromLocalDB();
           }}
           onClose={() => setIsPhoneModalOpen(false)}
-          onShowToast={showToast}
-        />
-      )}
-
-      {/* Auth & Cloud Sync Modal */}
-      {isAuthModalOpen && (
-        <AuthModal
-          user={user}
-          onUserChange={(newUser) => setUser(newUser)}
-          onClose={() => setIsAuthModalOpen(false)}
           onShowToast={showToast}
         />
       )}

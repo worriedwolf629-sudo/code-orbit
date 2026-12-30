@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import {
   Smartphone,
   RefreshCw,
-  User,
   FolderPlus,
   FileJson,
   Trash2,
@@ -77,13 +76,11 @@ function SettingsRow({ icon: Icon, label, sublabel, badge, onClick, danger = fal
 
 export default function SettingsView({
   syncStatus,
-  user,
   trashCount,
   subjectsCount,
   snippetsCount,
   onManualSync,
   onOpenPhoneModal,
-  onOpenAuthModal,
   onOpenSubjectModal,
   onOpenBackupModal,
   onOpenTrashModal
@@ -161,12 +158,6 @@ export default function SettingsView({
             label="Sync Now"
             sublabel="Push and pull latest changes immediately"
             onClick={onManualSync}
-          />
-          <SettingsRow
-            icon={User}
-            label={user ? user.email : 'Cloud Account (Supabase)'}
-            sublabel={user ? 'Signed in' : 'Optional — local Wi-Fi/USB sync works without sign-in'}
-            onClick={onOpenAuthModal}
           />
         </div>
       </section>
