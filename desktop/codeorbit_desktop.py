@@ -28,6 +28,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -858,6 +859,47 @@ def make_handler(state):
                 self._handle_sse()
                 return
 
+            if path == "/api/local-sync/clipboard-image":
+                if not self._require_auth(query):
+                    return
+                png_bytes = None
+                if shutil.which("wl-paste"):
+                    try:
+                        out = subprocess.check_output(
+                            ["wl-paste", "--type", "image/png"],
+                            stderr=subprocess.DEVNULL,
+                            timeout=2.5,
+                        )
+                        if out.startswith(b"\x89PNG\r\n\x1a\n") and len(out) <= MAX_ATTACHMENT_BYTES:
+                            png_bytes = out
+                    except Exception:
+                        png_bytes = None
+                if png_bytes is None and shutil.which("xclip"):
+                    try:
+                        out = subprocess.check_output(
+                            ["xclip", "-selection", "clipboard", "-t", "image/png", "-o"],
+                            stderr=subprocess.DEVNULL,
+                            timeout=2.5,
+                        )
+                        if out.startswith(b"\x89PNG\r\n\x1a\n") and len(out) <= MAX_ATTACHMENT_BYTES:
+                            png_bytes = out
+                    except Exception:
+                        png_bytes = None
+                if not png_bytes:
+                    self.send_response(204)
+                    self._send_cors()
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                self.send_response(200)
+                self._send_cors()
+                self.send_header("Content-Type", "image/png")
+                self.send_header("Content-Length", str(len(png_bytes)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(png_bytes)
+                return
+
             if path.startswith("/api/local-sync/attachments/"):
                 if not self._require_auth(query):
                     return
@@ -890,6 +932,47 @@ def make_handler(state):
             parsed = urllib.parse.urlparse(self.path)
             path = parsed.path
             query = urllib.parse.parse_qs(parsed.query)
+            if path == "/api/local-sync/clipboard-image":
+                if not self._require_auth(query):
+                    return
+                png_bytes = None
+                if shutil.which("wl-paste"):
+                    try:
+                        out = subprocess.check_output(
+                            ["wl-paste", "--type", "image/png"],
+                            stderr=subprocess.DEVNULL,
+                            timeout=2.5,
+                        )
+                        if out.startswith(b"\x89PNG\r\n\x1a\n") and len(out) <= MAX_ATTACHMENT_BYTES:
+                            png_bytes = out
+                    except Exception:
+                        png_bytes = None
+                if png_bytes is None and shutil.which("xclip"):
+                    try:
+                        out = subprocess.check_output(
+                            ["xclip", "-selection", "clipboard", "-t", "image/png", "-o"],
+                            stderr=subprocess.DEVNULL,
+                            timeout=2.5,
+                        )
+                        if out.startswith(b"\x89PNG\r\n\x1a\n") and len(out) <= MAX_ATTACHMENT_BYTES:
+                            png_bytes = out
+                    except Exception:
+                        png_bytes = None
+                if not png_bytes:
+                    self.send_response(204)
+                    self._send_cors()
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                self.send_response(200)
+                self._send_cors()
+                self.send_header("Content-Type", "image/png")
+                self.send_header("Content-Length", str(len(png_bytes)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(png_bytes)
+                return
+
             if path.startswith("/api/local-sync/attachments/"):
                 if not self._require_auth(query):
                     return
@@ -968,6 +1051,66 @@ def make_handler(state):
                     )
                 self._send_json(200, res)
                 return
+
+            if path == "/api/local-sync/fetch-image":
+                if not self._require_auth(query):
+                    return
+                try:
+                    length = int(self.headers.get("Content-Length", "0"))
+                except ValueError:
+                    length = 0
+                if length <= 0 or length > 8192:
+                    self._send_json(400, {"error": "Invalid request"})
+                    return
+                try:
+                    body = json.loads(self.rfile.read(length).decode("utf-8"))
+                    target_url = str(body.get("url") or "").strip()
+                    u = urllib.parse.urlparse(target_url)
+                    if u.scheme != "https" or not u.hostname:
+                        self._send_json(400, {"error": "Only HTTPS image URLs allowed"})
+                        return
+                    # SSRF protection: block loopback/private/link-local/reserved IPs
+                    infos = socket.getaddrinfo(u.hostname, u.port or 443, type=socket.SOCK_STREAM)
+                    for info in infos:
+                        ip_obj = ipaddress.ip_address(info[4][0])
+                        if (
+                            ip_obj.is_private
+                            or ip_obj.is_loopback
+                            or ip_obj.is_link_local
+                            or ip_obj.is_reserved
+                            or ip_obj.is_multicast
+                        ):
+                            self._send_json(403, {"error": "Blocked non-public address"})
+                            return
+                    req = urllib.request.Request(
+                        target_url,
+                        headers={"User-Agent": "CodeOrbit/2.1"},
+                        method="GET",
+                    )
+                    with urllib.request.urlopen(req, timeout=5.0) as resp:
+                        raw_ct = (resp.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+                        if raw_ct not in ALLOWED_ATTACHMENT_MIMES:
+                            self._send_json(415, {"error": f"Not an allowed image type: {raw_ct}"})
+                            return
+                        data = resp.read(MAX_ATTACHMENT_BYTES + 1)
+                        if len(data) == 0 or len(data) > MAX_ATTACHMENT_BYTES:
+                            self._send_json(413, {"error": "Image too large"})
+                            return
+                    self.send_response(200)
+                    self._send_cors()
+                    self.send_header("Content-Type", raw_ct)
+                    self.send_header("Content-Length", str(len(data)))
+                    self.send_header("X-Content-Type-Options", "nosniff")
+                    self.send_header("Cache-Control", "no-store")
+                    self.end_headers()
+                    self.wfile.write(data)
+                    return
+                except urllib.error.HTTPError as he:
+                    self._send_json(he.code, {"error": f"Remote HTTP {he.code}"})
+                    return
+                except Exception as exc:
+                    self._send_json(502, {"error": str(exc)})
+                    return
 
             if path == "/api/local-sync/notes-sync":
                 if not self._require_auth(query):

@@ -5,7 +5,8 @@ import {
   plainTextToTiptapNodes,
   splitInlineMath,
   isSafeHref,
-  preprocessAndSanitizeHtml
+  preprocessAndSanitizeHtml,
+  parseClipboardToTiptapNodes
 } from '../utils/notePaste';
 import {
   validateOrRepairNote,
@@ -137,6 +138,23 @@ flowchart LR
     expect(clean).not.toContain('onclick');
     expect(clean).not.toContain('<iframe');
     expect(clean).toContain('Safe text');
+  });
+
+  it('prefers real image files over HTML wrapper + image URL text when copying images', async () => {
+    const fakePng = new File([new Uint8Array([137, 80, 78, 71])], 'diagram.png', { type: 'image/png' });
+    const fakeClipboard = {
+      getData: (t) => {
+        if (t === 'text/html') return '<meta charset="utf-8"><style>.a{color:red}</style><img src="https://chatgpt.com/expired.png" />';
+        if (t === 'text/plain') return 'https://chatgpt.com/expired.png';
+        return '';
+      },
+      items: [{ kind: 'file', type: 'image/png', getAsFile: () => fakePng }],
+      files: [fakePng]
+    };
+    const res = await parseClipboardToTiptapNodes(fakeClipboard);
+    expect(res.kind).toBe('images');
+    expect(res.files).toHaveLength(1);
+    expect(res.files[0].name).toBe('diagram.png');
   });
 });
 

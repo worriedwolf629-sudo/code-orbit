@@ -1,7 +1,11 @@
 import DOMPurify from 'dompurify';
 import { marked } from 'marked';
 import { detectLanguage, normalizeLanguage } from './languageDetect';
-import { saveImageFromDataUrl, tryPersistExternalImage } from './noteAttachments';
+import {
+  saveImageFromDataUrl,
+  tryPersistExternalImage,
+  saveSanitizedSvgAsPng
+} from './noteAttachments';
 
 const SAFE_PROTOCOLS = /^(https?:|mailto:)/i;
 
@@ -18,8 +22,31 @@ const ALLOWED_TAGS = [
 
 const ALLOWED_ATTR = [
   'href', 'title', 'alt', 'src', 'class', 'type', 'checked', 'colspan', 'rowspan',
-  'data-katex-inline', 'data-katex-block', 'data-diagram-placeholder', 'data-code-lang'
+  'data-katex-inline', 'data-katex-block', 'data-diagram-placeholder', 'data-code-lang',
+  'data-safe-svg-b64'
 ];
+
+function encodeUtf8Base64(str) {
+  try {
+    const bytes = new TextEncoder().encode(str);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin);
+  } catch {
+    return '';
+  }
+}
+
+function decodeUtf8Base64(b64) {
+  try {
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+    return new TextDecoder().decode(bytes);
+  } catch {
+    return '';
+  }
+}
 
 function stripZeroWidth(text) {
   return String(text || '')
@@ -243,14 +270,33 @@ export function preprocessAndSanitizeHtml(rawHtml) {
     }
   });
 
-  // 3. Detect inline <svg> / <canvas> visuals (unsupported for direct rich text paste)
+  // 3. Preserve safe static <svg> diagrams as rasterizable markers; fall back to placeholder for <canvas>
   doc.querySelectorAll('svg, canvas').forEach((el) => {
-    // Skip tiny UI icons (< 48px)
+    const tagName = el.tagName.toLowerCase();
     const w = parseFloat(el.getAttribute('width') || '0');
     const h = parseFloat(el.getAttribute('height') || '0');
     if (w > 0 && w <= 32 && h > 0 && h <= 32) {
       el.remove();
       return;
+    }
+    if (tagName === 'svg') {
+      const hasShapes = Boolean(
+        el.querySelector('rect, path, circle, line, polygon, polyline, ellipse, text')
+      );
+      if (hasShapes) {
+        const cleanSvg = DOMPurify.sanitize(el.outerHTML, {
+          USE_PROFILES: { svg: true, svgFilters: true },
+          FORBID_TAGS: ['script', 'foreignObject', 'iframe', 'a', 'image'],
+          FORBID_ATTR: ['onload', 'onerror', 'onclick', 'onmouseover', 'href', 'xlink:href']
+        });
+        const encoded = encodeUtf8Base64(cleanSvg);
+        if (cleanSvg && encoded) {
+          const holder = doc.createElement('div');
+          holder.setAttribute('data-safe-svg-b64', encoded);
+          el.replaceWith(holder);
+          return;
+        }
+      }
     }
     const ph = doc.createElement('div');
     ph.setAttribute('data-diagram-placeholder', 'Insert diagram or paste screenshot');
@@ -475,6 +521,33 @@ async function convertBlockChildren(parent, opts, { wrapInlineInParagraph = fals
       flushInline();
       const latex = child.getAttribute('data-katex-block') || '';
       if (latex) blocks.push({ type: 'mathBlock', attrs: { latex } });
+      continue;
+    }
+    if (child.hasAttribute('data-safe-svg-b64')) {
+      flushInline();
+      const svgMarkup = decodeUtf8Base64(child.getAttribute('data-safe-svg-b64') || '');
+      if (opts.persistImages && svgMarkup) {
+        const saved = await saveSanitizedSvgAsPng(svgMarkup, {
+          noteId: opts.noteId || '',
+          filename: 'diagram'
+        });
+        if (saved) {
+          blocks.push({
+            type: 'noteImage',
+            attrs: {
+              attachmentId: saved.id,
+              alt: 'Diagram',
+              caption: '',
+              widthPercent: 100
+            }
+          });
+          continue;
+        }
+      }
+      blocks.push({
+        type: 'diagramPlaceholder',
+        attrs: { label: 'Insert diagram or paste screenshot' }
+      });
       continue;
     }
     if (child.hasAttribute('data-diagram-placeholder')) {
@@ -800,16 +873,31 @@ export async function parseClipboardToTiptapNodes(clipboardData, opts = {}) {
         if (f) imageFiles.push(f);
       }
     }
-  } else if (clipboardData.files) {
+  }
+  if (imageFiles.length === 0 && clipboardData.files) {
     for (const f of clipboardData.files) {
       if (f.type?.startsWith('image/')) imageFiles.push(f);
     }
   }
 
-  // Case 1: Pure image paste (screenshot, Copy Image, or HTML wrapper with only an <img>)
-  const htmlTextOnly = html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
-  if (imageFiles.length > 0 && (!html.trim() || (!htmlTextOnly && !plain.trim()))) {
+  // Strip <head>, <style>, <script>, <title> before checking if HTML carries real prose
+  const htmlStripped = html
+    .replace(/<(head|style|script|title)[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const plainTrim = plain.trim();
+  const plainIsJustUrl = /^https?:\/\/\S+$/i.test(plainTrim);
+
+  // Case 1: Image files present with no real surrounding prose (covers Brave/Chrome/WebKit Copy Image & screenshots)
+  if (imageFiles.length > 0 && (!html.trim() || (!htmlStripped && (!plainTrim || plainIsJustUrl)))) {
     return { kind: 'images', files: imageFiles, nodes: [] };
+  }
+
+  // Case 2: Raw standalone <svg> copied as text/plain
+  if (!html.trim() && /^<svg[\s>][\s\S]*<\/svg>$/i.test(plainTrim)) {
+    const nodes = await htmlToTiptapNodes(plainTrim, opts);
+    if (nodes.length > 0) return { kind: 'html', nodes };
   }
 
   // Case 2: Rich HTML (ChatGPT web copy, docs, Notion) — NEVER also insert text/plain

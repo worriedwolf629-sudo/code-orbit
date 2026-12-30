@@ -406,6 +406,12 @@ function DiagramPlaceholderView({ node, editor, deleteNode, getPos }) {
     handler?.(pos, 'replace');
   };
 
+  const handlePaste = () => {
+    const handler = editor?.storage?.noteHandlers?.pasteClipboardAtPos;
+    const pos = typeof getPos === 'function' ? getPos() : null;
+    handler?.(pos);
+  };
+
   return (
     <NodeViewWrapper className="note-diagram-placeholder" contentEditable={false}>
       <div className="note-diagram-ph-inner">
@@ -413,13 +419,16 @@ function DiagramPlaceholderView({ node, editor, deleteNode, getPos }) {
         <div style={{ minWidth: 0, flex: 1 }}>
           <div className="note-diagram-ph-title">{label}</div>
           <div className="note-diagram-ph-sub">
-            Interactive or canvas diagrams aren&apos;t copied as images. Upload or press Ctrl+V to paste a screenshot here.
+            Could not copy the diagram automatically. Paste a screenshot from clipboard or upload an image file here.
           </div>
         </div>
         {isEditable && (
-          <div style={{ display: 'flex', gap: '6px', flexShrink: 0 }}>
-            <button type="button" className="note-mini-btn is-accent" onClick={handleInsert}>
-              Insert image
+          <div style={{ display: 'flex', gap: '6px', flexShrink: 0, flexWrap: 'wrap' }}>
+            <button type="button" className="note-mini-btn is-accent" onClick={handlePaste}>
+              Paste screenshot
+            </button>
+            <button type="button" className="note-mini-btn" style={{ borderColor: '#3A3D45', color: '#EDEDED' }} onClick={handleInsert}>
+              Upload
             </button>
             <button type="button" className="note-mini-btn is-danger" onClick={() => deleteNode()} title="Remove placeholder">
               <Trash2 size={13} />

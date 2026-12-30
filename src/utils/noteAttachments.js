@@ -9,6 +9,7 @@ import {
   validateImageFile,
   makeNoteId
 } from './noteSchema';
+import { getLocalSyncConfig, isDesktopApp } from './localSyncClient';
 
 const objectUrlCache = new Map();
 
@@ -142,6 +143,81 @@ export async function saveImageFromDataUrl(dataUrl, { noteId = '', filename = 'p
   });
 }
 
+export async function fetchDesktopClipboardImage() {
+  if (!isDesktopApp()) return null;
+  const cfg = getLocalSyncConfig();
+  if (!cfg?.token) return null;
+  try {
+    const res = await fetch(`${cfg.serverUrl}/api/local-sync/clipboard-image`, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${cfg.token}` },
+      cache: 'no-store'
+    });
+    if (res.status !== 200) return null;
+    const blob = await res.blob();
+    if (!blob || blob.size === 0 || blob.size > MAX_IMAGE_BYTES) return null;
+    return new File([blob], `screenshot-${Date.now()}.png`, { type: 'image/png' });
+  } catch {
+    return null;
+  }
+}
+
+export async function saveSanitizedSvgAsPng(svgMarkup, { noteId = '', filename = 'diagram' } = {}) {
+  if (typeof window === 'undefined' || typeof document === 'undefined' || !svgMarkup) return null;
+  try {
+    const parser = new DOMParser();
+    const svgDoc = parser.parseFromString(svgMarkup, 'image/svg+xml');
+    const svgEl = svgDoc.querySelector('svg');
+    if (!svgEl) return null;
+    if (!svgEl.getAttribute('xmlns')) svgEl.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+
+    let w = parseFloat(svgEl.getAttribute('width') || '0');
+    let h = parseFloat(svgEl.getAttribute('height') || '0');
+    const vb = (svgEl.getAttribute('viewBox') || '').trim().split(/[\s,]+/).map(Number);
+    if ((!w || !h) && vb.length === 4 && vb[2] > 0 && vb[3] > 0) {
+      w = vb[2];
+      h = vb[3];
+    }
+    if (!w || w < 10) w = 720;
+    if (!h || h < 10) h = 360;
+    const scale = Math.min(2, 1600 / Math.max(w, h));
+    const outW = Math.round(w * scale);
+    const outH = Math.round(h * scale);
+    svgEl.setAttribute('width', String(w));
+    svgEl.setAttribute('height', String(h));
+
+    const serialized = new XMLSerializer().serializeToString(svgEl);
+    const svgDataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(serialized)}`;
+
+    const img = await new Promise((resolve, reject) => {
+      const el = new Image();
+      const timer = setTimeout(() => reject(new Error('SVG render timeout')), 3000);
+      el.onload = () => { clearTimeout(timer); resolve(el); };
+      el.onerror = () => { clearTimeout(timer); reject(new Error('SVG render error')); };
+      el.src = svgDataUrl;
+    });
+
+    const canvas = document.createElement('canvas');
+    canvas.width = outW;
+    canvas.height = outH;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.fillStyle = '#14161B';
+    ctx.fillRect(0, 0, outW, outH);
+    ctx.drawImage(img, 0, 0, outW, outH);
+
+    const pngBlob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+    if (!pngBlob || pngBlob.size === 0 || pngBlob.size > MAX_IMAGE_BYTES) return null;
+    return await saveAttachmentBlob(pngBlob, {
+      noteId,
+      mimeType: 'image/png',
+      filename: `${filename}.png`
+    });
+  } catch {
+    return null;
+  }
+}
+
 export async function tryPersistExternalImage(url, { noteId = '', timeoutMs = 5000 } = {}) {
   if (typeof url !== 'string' || typeof fetch !== 'function') return null;
   if (!/^https?:\/\//i.test(url)) return null;
@@ -149,22 +225,56 @@ export async function tryPersistExternalImage(url, { noteId = '', timeoutMs = 50
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const res = await fetch(url, { mode: 'cors', signal: controller.signal });
-    if (!res.ok) return null;
-    const rawMime = (res.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
-    if (!ALLOWED_IMAGE_MIMES.has(rawMime)) return null;
-    const blob = await res.blob();
-    if (blob.size === 0 || blob.size > MAX_IMAGE_BYTES) return null;
-    return await saveAttachmentBlob(blob, {
-      noteId,
-      mimeType: rawMime,
-      filename: 'imported-diagram'
-    });
+    if (res.ok) {
+      const rawMime = (res.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
+      if (ALLOWED_IMAGE_MIMES.has(rawMime)) {
+        const blob = await res.blob();
+        if (blob.size > 0 && blob.size <= MAX_IMAGE_BYTES) {
+          return await saveAttachmentBlob(blob, {
+            noteId,
+            mimeType: rawMime,
+            filename: 'imported-diagram'
+          });
+        }
+      }
+    }
   } catch {
-    // CORS or offline — caller should fall back to placeholder instead of expiring link
-    return null;
+    // Fall through to desktop public-HTTPS image proxy if available
   } finally {
     clearTimeout(timer);
   }
+
+  if (isDesktopApp() && /^https:\/\//i.test(url)) {
+    const cfg = getLocalSyncConfig();
+    if (cfg?.token) {
+      try {
+        const res = await fetch(`${cfg.serverUrl}/api/local-sync/fetch-image`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${cfg.token}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({ url })
+        });
+        if (res.ok) {
+          const rawMime = (res.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
+          if (ALLOWED_IMAGE_MIMES.has(rawMime)) {
+            const blob = await res.blob();
+            if (blob.size > 0 && blob.size <= MAX_IMAGE_BYTES) {
+              return await saveAttachmentBlob(blob, {
+                noteId,
+                mimeType: rawMime,
+                filename: 'imported-diagram'
+              });
+            }
+          }
+        }
+      } catch {
+        // ignore and return null -> caller renders placeholder
+      }
+    }
+  }
+  return null;
 }
 
 export function blobToBase64(blob) {
