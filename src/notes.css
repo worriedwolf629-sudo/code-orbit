@@ -998,6 +998,60 @@
   background: #0D0E12;
 }
 
+/* Highlight Color Picker Strip above formatting toolbar */
+.note-highlight-bar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 7px 12px;
+  background: #14161B;
+  border-top: 1px solid #292B30;
+  overflow-x: auto;
+}
+
+.note-hl-swatch {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: #191B20;
+  border: 2px solid #292B30;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.note-hl-swatch > span {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: block;
+}
+
+.note-hl-swatch.is-active {
+  border-color: #FFFFFF;
+}
+
+.note-hl-clear {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: #191B20;
+  border: 1px solid #3A3D45;
+  color: #A1A1AA;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.note-hl-clear:hover {
+  color: #FF6B6B;
+  border-color: #FF6B6B;
+}
+
 /* ============================================================================
    Sticky Mobile Formatting Toolbar (44px touch targets) + Slash Menu
    ============================================================================ */

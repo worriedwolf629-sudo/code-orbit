@@ -93,6 +93,15 @@ const SLASH_ITEMS = [
   { id: 'placeholder', label: 'Diagram placeholder', desc: 'Slot to paste screenshot later', icon: ImagePlus }
 ];
 
+const HIGHLIGHT_COLORS = [
+  { id: 'lime', label: 'Lime', swatch: '#D9FF80', value: 'rgba(217, 255, 128, 0.28)' },
+  { id: 'yellow', label: 'Yellow', swatch: '#F5B942', value: 'rgba(245, 185, 66, 0.28)' },
+  { id: 'blue', label: 'Blue', swatch: '#61AFEF', value: 'rgba(97, 175, 239, 0.28)' },
+  { id: 'green', label: 'Green', swatch: '#98C379', value: 'rgba(152, 195, 121, 0.28)' },
+  { id: 'pink', label: 'Red / Pink', swatch: '#FF6B6B', value: 'rgba(255, 107, 107, 0.28)' },
+  { id: 'purple', label: 'Purple', swatch: '#C678DD', value: 'rgba(198, 120, 221, 0.28)' }
+];
+
 function getScrollKey(noteId) {
   return `codeorbit_note_scroll_${noteId}`;
 }
@@ -120,6 +129,7 @@ export default function NoteEditor({
   const [pasteModalMode, setPasteModalMode] = useState(null); // null | 'markdown' | 'plain'
   const [pasteText, setPasteText] = useState('');
   const [lightbox, setLightbox] = useState(null); // { src, caption }
+  const [highlightPickerOpen, setHighlightPickerOpen] = useState(false);
 
   const scrollRef = useRef(null);
   const fileInputRef = useRef(null);
@@ -252,7 +262,7 @@ export default function NoteEditor({
         underline: false
       }),
       Underline,
-      Highlight.configure({ multicolor: false }),
+      Highlight.configure({ multicolor: true }),
       Link.configure({
         openOnClick: false,
         autolink: true,
@@ -820,6 +830,44 @@ export default function NoteEditor({
         </article>
       </div>
 
+      {/* Highlight Color Picker Bar (appears above toolbar when active) */}
+      {mode === 'edit' && editor && highlightPickerOpen && (
+        <div className="note-highlight-bar" role="group" aria-label="Highlight color picker">
+          {HIGHLIGHT_COLORS.map((c) => {
+            const active = editor.isActive('highlight', { color: c.value });
+            return (
+              <button
+                key={c.id}
+                type="button"
+                className={`note-hl-swatch${active ? ' is-active' : ''}`}
+                title={`Highlight ${c.label}`}
+                aria-label={`Highlight ${c.label}`}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  editor.chain().focus().toggleHighlight({ color: c.value }).run();
+                  scheduleSave(editor);
+                }}
+              >
+                <span style={{ background: c.swatch }} />
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            className="note-hl-clear"
+            title="Remove highlight"
+            aria-label="Remove highlight"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              editor.chain().focus().unsetHighlight().run();
+              scheduleSave(editor);
+            }}
+          >
+            <X size={15} />
+          </button>
+        </div>
+      )}
+
       {/* Mobile & Desktop Sticky Formatting Toolbar (Edit Mode only, 44px touch targets) */}
       {mode === 'edit' && editor && (
         <div className="note-editor-toolbar" role="toolbar" aria-label="Formatting toolbar">
@@ -875,9 +923,12 @@ export default function NoteEditor({
           </button>
           <button
             type="button"
-            className={`note-tb-btn${editor.isActive('highlight') ? ' is-active' : ''}`}
-            onClick={() => editor.chain().focus().toggleHighlight().run()}
-            aria-label="Highlight"
+            className={`note-tb-btn${editor.isActive('highlight') || highlightPickerOpen ? ' is-active' : ''}`}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => setHighlightPickerOpen((open) => !open)}
+            aria-label="Highlight colors"
+            aria-expanded={highlightPickerOpen}
+            title="Highlight color"
           >
             <Highlighter size={18} />
           </button>
