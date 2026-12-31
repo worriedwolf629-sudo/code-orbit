@@ -271,14 +271,21 @@
 
 .note-article {
   width: 100%;
-  max-width: 800px;
+  max-width: 920px;
   margin: 0 auto;
   padding: 20px 16px 96px;
 }
 
 @media (min-width: 768px) {
   .note-article {
-    padding: 32px 28px 120px;
+    padding: 32px 36px 120px;
+  }
+}
+
+@media (min-width: 1200px) {
+  .note-article {
+    max-width: 1080px;
+    padding: 36px 48px 120px;
   }
 }
 

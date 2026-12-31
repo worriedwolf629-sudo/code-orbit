@@ -830,7 +830,7 @@ def make_handler(state):
             if path == "/api/local-sync/health":
                 self._send_json(
                     200,
-                    {"ok": True, "app": "codeorbit", "version": "2.1.0"},
+                    {"ok": True, "app": "codeorbit", "version": "2.1.1"},
                 )
                 return
 
@@ -1347,8 +1347,9 @@ def run_desktop_window(port, token, server_to_stop=None, adb_bridge=None):
 
             win = Gtk.ApplicationWindow(application=self)
             win.set_title(APP_TITLE)
-            win.set_default_size(1240, 820)
+            win.set_default_size(1440, 900)
             win.set_size_request(360, 560)
+            win.maximize()
 
             css = Gtk.CssProvider()
             css.load_from_data(b"window { background-color: #0D0E12; }")

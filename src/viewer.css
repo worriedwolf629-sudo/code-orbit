@@ -37,10 +37,9 @@
 
 .cv-topnav-inner {
   width: 100%;
-  max-width: 900px;
-  margin: 0 auto;
+  margin: 0;
   min-height: 48px;
-  padding: 2px 6px 2px 4px;
+  padding: 2px 12px 2px 6px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -196,8 +195,7 @@
 
 .cv-hero-inner {
   width: 100%;
-  max-width: 900px;
-  margin: 0 auto;
+  margin: 0;
   padding: 6px 16px 10px;
 }
 
@@ -228,8 +226,7 @@
 
 .cv-tabs {
   width: 100%;
-  max-width: 900px;
-  margin: 0 auto;
+  margin: 0;
   padding: 0 16px;
   display: flex;
   align-items: stretch;
@@ -286,8 +283,7 @@
 
 .cv-code-tab {
   width: 100%;
-  max-width: 900px;
-  margin: 0 auto;
+  margin: 0;
   min-height: 100%;
   display: flex;
   flex-direction: column;
@@ -491,8 +487,7 @@
 /* Notes & Details panes */
 .cv-pane {
   width: 100%;
-  max-width: 900px;
-  margin: 0 auto;
+  margin: 0;
   padding: 18px 16px calc(96px + env(safe-area-inset-bottom, 0px));
   display: flex;
   flex-direction: column;
@@ -706,8 +701,7 @@
 /* Edit body & delete confirm */
 .cv-edit-body {
   width: 100%;
-  max-width: 900px;
-  margin: 0 auto;
+  margin: 0;
   padding: 16px 16px 48px;
   display: flex;
   flex-direction: column;
@@ -729,8 +723,7 @@
 
 .cv-delete-banner {
   width: 100%;
-  max-width: 900px;
-  margin: 0 auto;
+  margin: 0;
   padding: 10px 16px;
   background: rgba(224, 108, 117, 0.1);
   border-bottom: 1px solid rgba(224, 108, 117, 0.3);
@@ -788,11 +781,36 @@
 
 .cv-bottom-inner {
   width: 100%;
-  max-width: 900px;
-  margin: 0 auto;
+  margin: 0;
   display: flex;
   align-items: center;
   gap: 10px;
+}
+
+@media (min-width: 960px) {
+  .cv-topnav-inner,
+  .cv-hero-inner,
+  .cv-tabs,
+  .cv-pane,
+  .cv-edit-body,
+  .cv-delete-banner,
+  .cv-bottom-inner {
+    padding-left: 32px;
+    padding-right: 32px;
+  }
+}
+
+@media (min-width: 1440px) {
+  .cv-topnav-inner,
+  .cv-hero-inner,
+  .cv-tabs,
+  .cv-pane,
+  .cv-edit-body,
+  .cv-delete-banner,
+  .cv-bottom-inner {
+    padding-left: 48px;
+    padding-right: 48px;
+  }
 }
 
 .cv-btn-edit {
