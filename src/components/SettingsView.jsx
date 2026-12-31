@@ -295,7 +295,7 @@ export default function SettingsView({
       </section>
 
       <div style={{ textAlign: 'center', fontSize: '12px', color: 'var(--text-dim)', paddingTop: '4px' }}>
-        CodeOrbit v2.1.3 · Offline-first SQLite + IndexedDB
+        CodeOrbit v2.1.4 · Offline-first SQLite + IndexedDB
       </div>
 
       <ReadingSettingsSheet

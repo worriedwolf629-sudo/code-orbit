@@ -132,12 +132,15 @@ export default function NoteEditor({
   const [lightbox, setLightbox] = useState(null); // { src, caption }
   const [highlightPickerOpen, setHighlightPickerOpen] = useState(false);
   const [selToolbar, setSelToolbar] = useState(null); // { from, to, top, left, text, activeColor }
+  const [hlUndoToast, setHlUndoToast] = useState(null); // { label } | null
 
   const scrollRef = useRef(null);
   const fileInputRef = useRef(null);
   const pendingImagePosRef = useRef(null); // { pos, action: 'insert' | 'replace' }
   const saveTimerRef = useRef(null);
   const selTimerRef = useRef(null);
+  const hlUndoStackRef = useRef([]);
+  const hlUndoTimerRef = useRef(null);
   const latestTitleRef = useRef(title);
   const latestNoteRef = useRef(note);
   const titleInputRef = useRef(null);
@@ -623,11 +626,31 @@ export default function NoteEditor({
       }
 
       const removing = !colorValue || current.activeColor === colorValue;
+      // Snapshot exact previous highlight state across [from, to] for instant Undo
+      const prevSegments = [];
+      ed.state.doc.nodesBetween(from, to, (node, pos) => {
+        if (!node.isText) return;
+        const segFrom = Math.max(from, pos);
+        const segTo = Math.min(to, pos + node.nodeSize);
+        if (segTo <= segFrom) return;
+        const m = node.marks?.find((mk) => mk.type === highlightType);
+        prevSegments.push({ from: segFrom, to: segTo, color: m?.attrs?.color || null });
+      });
+
       let tr = ed.state.tr.removeMark(from, to, highlightType);
       if (!removing) {
         tr = tr.addMark(from, to, highlightType.create({ color: colorValue }));
       }
       ed.view.dispatch(tr);
+
+      // Push onto local undo stack and display Undo chip for 6s
+      hlUndoStackRef.current.push({ from, to, prevSegments });
+      if (hlUndoStackRef.current.length > 20) hlUndoStackRef.current.shift();
+      if (hlUndoTimerRef.current) clearTimeout(hlUndoTimerRef.current);
+      setHlUndoToast({ label: removing ? 'Highlight removed' : 'Highlighted' });
+      hlUndoTimerRef.current = setTimeout(() => {
+        setHlUndoToast(null);
+      }, 6000);
 
       // Clear DOM selection so the applied highlight color is immediately visible
       try {
@@ -636,11 +659,104 @@ export default function NoteEditor({
         // ignore
       }
       setSelToolbar(null);
-      onShowToast?.(removing ? 'Highlight removed' : 'Highlighted');
       await commitSave(ed.getJSON(), latestTitleRef.current);
     },
-    [selToolbar, commitSave, onShowToast]
+    [selToolbar, commitSave]
   );
+
+  const handleUndoHighlight = useCallback(async () => {
+    const ed = editorRef.current;
+    const entry = hlUndoStackRef.current.pop();
+    if (!ed || ed.isDestroyed || !entry) {
+      setHlUndoToast(null);
+      return;
+    }
+    const highlightType = ed.state.schema.marks.highlight;
+    if (!highlightType) return;
+
+    const docSize = ed.state.doc.content.size;
+    const safeFrom = Math.max(1, Math.min(entry.from, docSize));
+    const safeTo = Math.max(safeFrom, Math.min(entry.to, docSize));
+    let tr = ed.state.tr.removeMark(safeFrom, safeTo, highlightType);
+    for (const seg of entry.prevSegments) {
+      if (!seg.color) continue;
+      const sf = Math.max(1, Math.min(seg.from, docSize));
+      const st = Math.max(sf, Math.min(seg.to, docSize));
+      if (st > sf) {
+        tr = tr.addMark(sf, st, highlightType.create({ color: seg.color }));
+      }
+    }
+    ed.view.dispatch(tr);
+
+    if (hlUndoTimerRef.current) {
+      clearTimeout(hlUndoTimerRef.current);
+      hlUndoTimerRef.current = null;
+    }
+    setHlUndoToast(null);
+    setSelToolbar(null);
+    onShowToast?.('Highlight undone');
+    await commitSave(ed.getJSON(), latestTitleRef.current);
+  }, [commitSave, onShowToast]);
+
+  // Clicking an existing <mark> in Read Mode opens the highlight toolbar right over it (one-tap recolor / remove)
+  const handleArticleClick = useCallback(
+    (e) => {
+      if (mode !== 'read') return;
+      const ed = editorRef.current;
+      if (!ed || ed.isDestroyed) return;
+      const domSel = window.getSelection();
+      if (domSel && !domSel.isCollapsed && domSel.toString().trim().length > 0) return;
+
+      const markEl = e.target?.closest?.('mark');
+      if (!markEl || !ed.view?.dom?.contains(markEl)) {
+        setSelToolbar(null);
+        return;
+      }
+
+      let from;
+      let to;
+      try {
+        const p1 = ed.view.posAtDOM(markEl, 0);
+        const p2 = ed.view.posAtDOM(markEl, markEl.childNodes.length);
+        from = Math.min(p1, p2);
+        to = Math.max(p1, p2);
+      } catch {
+        return;
+      }
+      const docSize = ed.state.doc.content.size;
+      from = Math.max(1, Math.min(from, docSize));
+      to = Math.max(from, Math.min(to, docSize));
+      if (to <= from) return;
+
+      const rect = markEl.getBoundingClientRect();
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const barW = Math.min(320, vw - 16);
+      const barH = 48;
+      const baseX = rect.left + rect.width / 2;
+      const left = Math.max(8, Math.min(baseX - barW / 2, vw - barW - 8));
+      let top = rect.top - barH - 10;
+      if (top < 64) top = rect.bottom + 10;
+      top = Math.max(60, Math.min(top, vh - barH - 16));
+
+      setSelToolbar({
+        from,
+        to,
+        text: markEl.textContent || '',
+        activeColor: markEl.getAttribute('data-color') || markEl.style.backgroundColor || null,
+        top: Math.round(top),
+        left: Math.round(left)
+      });
+    },
+    [mode]
+  );
+
+  // Clean up undo toast timer on unmount
+  useEffect(() => {
+    return () => {
+      if (hlUndoTimerRef.current) clearTimeout(hlUndoTimerRef.current);
+    };
+  }, []);
 
   const handleCopySelection = useCallback(async () => {
     if (!selToolbar?.text) return;
@@ -700,6 +816,18 @@ export default function NoteEditor({
   // Escape & Android back handling
   useEffect(() => {
     const onKey = (e) => {
+      // Allow Ctrl+Z / Cmd+Z to undo recent highlights right inside Read Mode
+      if (
+        mode === 'read' &&
+        (e.ctrlKey || e.metaKey) &&
+        !e.shiftKey &&
+        e.key.toLowerCase() === 'z' &&
+        hlUndoStackRef.current.length > 0
+      ) {
+        e.preventDefault();
+        handleUndoHighlight();
+        return;
+      }
       if (e.key === 'Escape') {
         if (lightbox) {
           setLightbox(null);
@@ -738,7 +866,7 @@ export default function NoteEditor({
       window.removeEventListener('keydown', onKey);
       if (window.__codeorbitNotesBack) delete window.__codeorbitNotesBack;
     };
-  }, [lightbox, pasteModalMode, insertSheetOpen, menuOpen, selToolbar, handleClose]);
+  }, [lightbox, pasteModalMode, insertSheetOpen, menuOpen, selToolbar, mode, handleUndoHighlight, handleClose]);
 
   const handleTitleChange = (e) => {
     const val = e.target.value;
@@ -967,7 +1095,8 @@ export default function NoteEditor({
         }}
       >
         <article
-          className="note-article"
+          className={`note-article${mode === 'read' ? ' is-read-mode' : ''}`}
+          onClick={handleArticleClick}
           onContextMenu={(e) => {
             const info = readDomSelectionInNote();
             if (!info) return;
@@ -1044,7 +1173,7 @@ export default function NoteEditor({
               aria-label="Remove highlight"
               onClick={() => applySelectionHighlight(null)}
             >
-              <X size={15} />
+              <Trash2 size={15} />
             </button>
           )}
           <div className="note-sel-sep" />
@@ -1056,6 +1185,37 @@ export default function NoteEditor({
             onClick={handleCopySelection}
           >
             <Copy size={15} />
+          </button>
+        </div>
+      )}
+
+      {/* Post-Highlight Floating Undo Chip (Read & Edit Mode) */}
+      {hlUndoToast && (
+        <div
+          className="note-hl-undo-chip"
+          role="status"
+          aria-live="polite"
+          style={mode === 'edit' ? { bottom: '68px' } : undefined}
+        >
+          <span>{hlUndoToast.label}</span>
+          <button
+            type="button"
+            className="note-hl-undo-btn"
+            onClick={handleUndoHighlight}
+          >
+            <Undo2 size={14} />
+            <span>Undo</span>
+          </button>
+          <button
+            type="button"
+            className="note-hl-undo-close"
+            onClick={() => {
+              if (hlUndoTimerRef.current) clearTimeout(hlUndoTimerRef.current);
+              setHlUndoToast(null);
+            }}
+            aria-label="Dismiss"
+          >
+            <X size={14} />
           </button>
         </div>
       )}
