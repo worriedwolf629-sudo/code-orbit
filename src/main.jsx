@@ -16,7 +16,10 @@ import './viewer.css';
 import './notes.css';
 import App from './App.jsx';
 import ErrorBoundary from './components/ErrorBoundary.jsx';
+import { initAppTheme } from './utils/appTheme.js';
 import { registerSW } from 'virtual:pwa-register';
+
+initAppTheme();
 
 // Register Service Worker for web PWA; skip inside bundled Android WebView APK & native desktop app
 if (window.location.hostname !== 'appassets.androidplatform.net' && !window.__CODEORBIT_DESKTOP__) {

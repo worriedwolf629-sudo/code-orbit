@@ -28,6 +28,7 @@ import { checkSnippetSize, validateOrRepairSnippet } from '../utils/schema';
 import { copyToClipboard } from '../utils/clipboard';
 import { getThemeMeta } from '../utils/codeOrbitTheme';
 import { useReadingPrefs } from '../utils/readingPrefs';
+import { useAppTheme } from '../utils/appTheme';
 import { CHATGPT_ACTIONS, openInChatGpt } from '../utils/chatgptLink';
 import { applyRecallResult, getSnippetRecallCounts } from '../utils/recallStats';
 import { CodeSurface, formatDisplayLanguage } from './CodeBlock';
@@ -76,6 +77,7 @@ export default function CodeDetailModal({
   onShowToast
 }) {
   const { prefs, updatePref, resetPrefs } = useReadingPrefs();
+  const { resolved: appTheme } = useAppTheme();
 
   const [activeTab, setActiveTab] = useState('code'); // 'code' | 'notes' | 'details'
   const [isEditing, setIsEditing] = useState(false);
@@ -167,7 +169,9 @@ export default function CodeDetailModal({
 
   const normLang = normalizeLanguage(snippet?.language || 'java');
   const langDisplay = formatDisplayLanguage(normLang);
-  const themeMeta = getThemeMeta(prefs.theme);
+  const effectiveTheme =
+    appTheme === 'light' && prefs.theme === 'codeorbit-dark' ? 'github-light' : prefs.theme;
+  const themeMeta = getThemeMeta(effectiveTheme);
   const lineCount = useMemo(() => (snippet?.code || '').split('\n').length, [snippet?.code]);
 
   // Build single crisp metadata row without truncating or mutating stored data
@@ -390,10 +394,10 @@ export default function CodeDetailModal({
     width: '100%',
     minHeight: '44px',
     padding: '10px 12px',
-    background: '#191B20',
-    border: '1px solid #292B30',
+    background: 'var(--bg-surface)',
+    border: '1px solid var(--border)',
     borderRadius: '10px',
-    color: '#F5F3ED',
+    color: 'var(--text-primary)',
     fontSize: '14px'
   };
 
@@ -401,7 +405,7 @@ export default function CodeDetailModal({
     display: 'block',
     fontSize: '11.5px',
     fontWeight: 600,
-    color: '#797D86',
+    color: 'var(--text-dim)',
     marginBottom: '6px',
     textTransform: 'uppercase',
     letterSpacing: '0.04em'
@@ -586,7 +590,7 @@ export default function CodeDetailModal({
                             openInChatGpt(snippet, action.id, onShowToast);
                           }}
                         >
-                          <MessageSquare size={15} color="#D9FF80" />
+                          <MessageSquare size={15} color="var(--accent)" />
                           <span>{action.label}</span>
                         </button>
                       ))}
@@ -632,7 +636,7 @@ export default function CodeDetailModal({
                 <label style={editLabelStyle}>
                   Language{' '}
                   {detectedBadge && (
-                    <span style={{ color: '#D9FF80', textTransform: 'none', fontWeight: 500 }}>
+                    <span style={{ color: 'var(--accent)', textTransform: 'none', fontWeight: 500 }}>
                       · {detectedBadge}
                     </span>
                   )}
@@ -863,7 +867,7 @@ export default function CodeDetailModal({
                 {/* Code Surface or Active Recall State */}
                 {isCodeHidden ? (
                   <div className="cv-recall-mask cv-recall-fullscreen-pane">
-                    <EyeOff size={28} color="#D9FF80" />
+                    <EyeOff size={28} color="var(--accent)" />
                     <p className="cv-recall-title">Code hidden for recall</p>
                     <p className="cv-recall-sub">
                       Walk through the logic, edge cases, and complexity before revealing.
@@ -920,7 +924,7 @@ export default function CodeDetailModal({
                           marginRight: '2px'
                         }}
                       >
-                        <MessageSquare size={12} color="#D9FF80" /> Ask ChatGPT:
+                        <MessageSquare size={12} color="var(--accent)" /> Ask ChatGPT:
                       </span>
                       {CHATGPT_ACTIONS.map((action) => (
                         <button
@@ -931,9 +935,9 @@ export default function CodeDetailModal({
                             height: '32px',
                             padding: '0 11px',
                             borderRadius: '8px',
-                            background: '#191B20',
-                            border: '1px solid #292B30',
-                            color: '#F5F3ED',
+                            background: 'var(--bg-surface)',
+                            border: '1px solid var(--border)',
+                            color: 'var(--text-primary)',
                             fontSize: '12px',
                             fontWeight: 500
                           }}
@@ -957,7 +961,7 @@ export default function CodeDetailModal({
                         className="cv-pane"
                         style={{
                           paddingTop: '14px',
-                          borderTop: '1px solid #292B30'
+                          borderTop: '1px solid var(--border)'
                         }}
                       >
                         {snippet.notes && (

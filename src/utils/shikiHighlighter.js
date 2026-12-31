@@ -29,6 +29,7 @@ const LANG_LOADERS = {
 };
 
 const THEME_LOADERS = {
+  'github-light': () => import('@shikijs/themes/github-light'),
   'github-dark': () => import('@shikijs/themes/github-dark'),
   'one-dark-pro': () => import('@shikijs/themes/one-dark-pro'),
   dracula: () => import('@shikijs/themes/dracula'),

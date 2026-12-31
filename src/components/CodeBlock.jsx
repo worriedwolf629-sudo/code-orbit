@@ -6,6 +6,7 @@ import { normalizeLanguage } from '../utils/languageDetect';
 import { getCachedTokens, highlightToTokens } from '../utils/shikiHighlighter';
 import { copyToClipboard } from '../utils/clipboard';
 import { getFontStack, useReadingPrefs } from '../utils/readingPrefs';
+import { useAppTheme } from '../utils/appTheme';
 
 function formatDisplayLanguage(langId) {
   const map = {
@@ -62,24 +63,26 @@ function renderTokenSpan(token, idx, italicComments) {
  */
 export function InlineCodeHighlight({ code = '', language = 'plaintext' }) {
   const { prefs } = useReadingPrefs();
+  const { resolved: appTheme } = useAppTheme();
+  const effectiveTheme = appTheme === 'light' && prefs.theme === 'codeorbit-dark' ? 'github-light' : prefs.theme;
   const safeCode = String(code || '');
   const lang = normalizeLanguage(language);
-  const [lines, setLines] = useState(() => getCachedTokens(safeCode, lang, prefs.theme));
+  const [lines, setLines] = useState(() => getCachedTokens(safeCode, lang, effectiveTheme));
 
   useEffect(() => {
     let active = true;
-    const hit = getCachedTokens(safeCode, lang, prefs.theme);
+    const hit = getCachedTokens(safeCode, lang, effectiveTheme);
     if (hit) {
       setLines(hit);
       return undefined;
     }
-    highlightToTokens(safeCode, lang, prefs.theme).then((res) => {
+    highlightToTokens(safeCode, lang, effectiveTheme).then((res) => {
       if (active) setLines(res.lines);
     });
     return () => {
       active = false;
     };
-  }, [safeCode, lang, prefs.theme]);
+  }, [safeCode, lang, effectiveTheme]);
 
   if (!lines || lines.length === 0) {
     return <span>{safeCode}</span>;
@@ -110,26 +113,28 @@ export function CodeSurface({
   className = '',
   padBottom = false
 }) {
+  const { resolved: appTheme } = useAppTheme();
+  const effectiveTheme = appTheme === 'light' && prefs.theme === 'codeorbit-dark' ? 'github-light' : prefs.theme;
   const safeCode = typeof code === 'string' ? code : String(code || '');
   const canonicalLang = normalizeLanguage(language);
-  const themeMeta = getThemeMeta(prefs.theme);
+  const themeMeta = getThemeMeta(effectiveTheme);
   const [activeLine, setActiveLine] = useState(null);
 
-  const currentKey = `${prefs.theme}::${canonicalLang}::${safeCode}`;
+  const currentKey = `${effectiveTheme}::${canonicalLang}::${safeCode}`;
   const [tokenized, setTokenized] = useState(() => ({
     key: currentKey,
-    lines: getCachedTokens(safeCode, canonicalLang, prefs.theme)
+    lines: getCachedTokens(safeCode, canonicalLang, effectiveTheme)
   }));
 
   useEffect(() => {
     let active = true;
-    const cached = getCachedTokens(safeCode, canonicalLang, prefs.theme);
+    const cached = getCachedTokens(safeCode, canonicalLang, effectiveTheme);
     if (cached) {
       setTokenized({ key: currentKey, lines: cached });
       return undefined;
     }
 
-    highlightToTokens(safeCode, canonicalLang, prefs.theme).then((res) => {
+    highlightToTokens(safeCode, canonicalLang, effectiveTheme).then((res) => {
       if (active) {
         setTokenized({ key: currentKey, lines: res.lines });
       }
@@ -138,16 +143,16 @@ export function CodeSurface({
     return () => {
       active = false;
     };
-  }, [safeCode, canonicalLang, prefs.theme, currentKey]);
+  }, [safeCode, canonicalLang, effectiveTheme, currentKey]);
 
   const lines = useMemo(() => {
     if (tokenized.key === currentKey && tokenized.lines) {
       return tokenized.lines;
     }
     return safeCode.split('\n').map((line) => [
-      { content: line, color: CODE_PALETTE.foreground, fontStyle: 0 }
+      { content: line, color: themeMeta.isLight ? '#1F2328' : CODE_PALETTE.foreground, fontStyle: 0 }
     ]);
-  }, [tokenized, currentKey, safeCode]);
+  }, [tokenized, currentKey, safeCode, themeMeta.isLight]);
 
   const gutterWidthCh = useMemo(() => Math.max(2, String(lines.length).length), [lines.length]);
   const lineHeightPx = prefs.fontSize === 12 ? 20 : Math.round(prefs.fontSize * 1.65);
@@ -207,9 +212,11 @@ export default function CodeBlock({
   showRecallOverlay = false
 }) {
   const { prefs } = useReadingPrefs();
+  const { resolved: appTheme } = useAppTheme();
+  const effectiveTheme = appTheme === 'light' && prefs.theme === 'codeorbit-dark' ? 'github-light' : prefs.theme;
   const safeCode = typeof code === 'string' ? code : String(code || '');
   const canonicalLang = normalizeLanguage(language);
-  const themeMeta = getThemeMeta(prefs.theme);
+  const themeMeta = getThemeMeta(effectiveTheme);
   const [copied, setCopied] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
 

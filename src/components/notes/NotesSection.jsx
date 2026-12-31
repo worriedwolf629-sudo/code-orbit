@@ -909,11 +909,11 @@ export default function NotesSection({
                   onChange={(e) => setSubjectNameInput(e.target.value)}
                   style={{
                     width: '100%',
-                    background: '#0D0E12',
-                    border: '1px solid #292B30',
+                    background: 'var(--bg-base)',
+                    border: '1px solid var(--border)',
                     borderRadius: '10px',
                     padding: '11px 12px',
-                    color: '#F5F3ED',
+                    color: 'var(--text-primary)',
                     fontSize: '14.5px',
                     outline: 'none'
                   }}
@@ -953,7 +953,7 @@ export default function NotesSection({
                         height: '28px',
                         borderRadius: '50%',
                         background: c,
-                        border: subjectColorInput === c ? '2px solid #FFFFFF' : '2px solid transparent'
+                        border: subjectColorInput === c ? '2px solid var(--text-primary)' : '2px solid transparent'
                       }}
                     />
                   ))}
@@ -994,11 +994,11 @@ export default function NotesSection({
                   onChange={(e) => setChapterNameInput(e.target.value)}
                   style={{
                     width: '100%',
-                    background: '#0D0E12',
-                    border: '1px solid #292B30',
+                    background: 'var(--bg-base)',
+                    border: '1px solid var(--border)',
                     borderRadius: '10px',
                     padding: '11px 12px',
-                    color: '#F5F3ED',
+                    color: 'var(--text-primary)',
                     fontSize: '14.5px',
                     outline: 'none'
                   }}
@@ -1038,11 +1038,11 @@ export default function NotesSection({
                   onChange={(e) => setRenameNoteInput(e.target.value)}
                   style={{
                     width: '100%',
-                    background: '#0D0E12',
-                    border: '1px solid #292B30',
+                    background: 'var(--bg-base)',
+                    border: '1px solid var(--border)',
                     borderRadius: '10px',
                     padding: '11px 12px',
-                    color: '#F5F3ED',
+                    color: 'var(--text-primary)',
                     fontSize: '14.5px',
                     outline: 'none'
                   }}

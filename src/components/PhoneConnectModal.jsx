@@ -226,8 +226,8 @@ export default function PhoneConnectModal({
     width: '100%',
     display: 'flex',
     alignItems: 'center',
-    background: '#111216',
-    border: '1px solid #292B30',
+    background: 'var(--bg-base)',
+    border: '1px solid var(--border)',
     borderRadius: '10px',
     padding: '8px 10px',
     gap: '8px'
@@ -239,7 +239,7 @@ export default function PhoneConnectModal({
     gap: '6px',
     fontSize: '11.5px',
     fontWeight: 600,
-    color: '#797D86',
+    color: 'var(--text-dim)',
     textTransform: 'uppercase',
     letterSpacing: '0.04em',
     marginBottom: '5px'
@@ -248,11 +248,11 @@ export default function PhoneConnectModal({
   const inputStyle = {
     width: '100%',
     minHeight: '42px',
-    background: '#111216',
-    border: '1px solid #292B30',
+    background: 'var(--bg-base)',
+    border: '1px solid var(--border)',
     borderRadius: '10px',
     padding: '8px 12px',
-    color: '#F5F3ED',
+    color: 'var(--text-primary)',
     fontSize: '13px',
     fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'
   };
@@ -262,9 +262,9 @@ export default function PhoneConnectModal({
       type="button"
       onClick={() => copyField(key, value, label)}
       style={{
-        background: copiedKey === key ? '#D9FF80' : '#202227',
-        color: copiedKey === key ? '#101109' : '#F5F3ED',
-        border: '1px solid #292B30',
+        background: copiedKey === key ? 'var(--accent)' : 'var(--bg-raised)',
+        color: copiedKey === key ? 'var(--accent-text)' : 'var(--text-primary)',
+        border: '1px solid var(--border)',
         borderRadius: '7px',
         padding: '5px 9px',
         fontSize: '11.5px',
@@ -320,9 +320,9 @@ export default function PhoneConnectModal({
           width: '100%',
           maxWidth: '460px',
           maxHeight: '90dvh',
-          backgroundColor: '#191B20',
+          backgroundColor: 'var(--bg-surface)',
           borderRadius: '16px',
-          border: '1px solid #292B30',
+          border: '1px solid var(--border)',
           display: 'flex',
           flexDirection: 'column',
           overflow: 'hidden'
@@ -332,17 +332,17 @@ export default function PhoneConnectModal({
         <div
           style={{
             padding: '14px 18px',
-            borderBottom: '1px solid #292B30',
+            borderBottom: '1px solid var(--border)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            background: '#0D0E12',
+            background: 'var(--bg-base)',
             flexShrink: 0
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            {desktop ? <Laptop size={17} color="#D9FF80" /> : <Smartphone size={17} color="#D9FF80" />}
-            <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 600, color: '#F5F3ED' }}>
+            {desktop ? <Laptop size={17} color="var(--accent)" /> : <Smartphone size={17} color="var(--accent)" />}
+            <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 600, color: 'var(--text-primary)' }}>
               {desktop ? 'Sync with Phone' : 'Sync with Laptop'}
             </h3>
           </div>
@@ -384,8 +384,8 @@ export default function PhoneConnectModal({
               gap: '10px',
               padding: '10px 12px',
               borderRadius: '10px',
-              background: '#111216',
-              border: '1px solid #292B30'
+              background: 'var(--bg-base)',
+              border: '1px solid var(--border)'
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
@@ -401,7 +401,7 @@ export default function PhoneConnectModal({
               <span
                 style={{
                   fontSize: '12.5px',
-                  color: '#F5F3ED',
+                  color: 'var(--text-primary)',
                   overflow: 'hidden',
                   textOverflow: 'ellipsis',
                   whiteSpace: 'nowrap'
@@ -418,9 +418,9 @@ export default function PhoneConnectModal({
                 height: '30px',
                 padding: '0 10px',
                 borderRadius: '7px',
-                background: '#202227',
-                border: '1px solid #292B30',
-                color: '#F5F3ED',
+                background: 'var(--bg-raised)',
+                border: '1px solid var(--border)',
+                color: 'var(--text-primary)',
                 fontSize: '12px',
                 fontWeight: 500,
                 display: 'inline-flex',
@@ -504,7 +504,7 @@ export default function PhoneConnectModal({
                       flex: 1,
                       fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
                       fontSize: '12px',
-                      color: '#F5F3ED',
+                      color: 'var(--text-primary)',
                       overflow: 'hidden',
                       textOverflow: 'ellipsis',
                       whiteSpace: 'nowrap'
@@ -526,7 +526,7 @@ export default function PhoneConnectModal({
                       flex: 1,
                       fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
                       fontSize: '12px',
-                      color: '#F5F3ED'
+                      color: 'var(--text-primary)'
                     }}
                   >
                     {activeUsbUrl}
@@ -543,7 +543,7 @@ export default function PhoneConnectModal({
                       flex: 1,
                       fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
                       fontSize: '12px',
-                      color: '#F5F3ED',
+                      color: 'var(--text-primary)',
                       overflow: 'hidden',
                       textOverflow: 'ellipsis',
                       whiteSpace: 'nowrap'
@@ -582,8 +582,8 @@ export default function PhoneConnectModal({
                     flex: 1,
                     height: '42px',
                     borderRadius: '10px',
-                    background: '#D9FF80',
-                    color: '#101109',
+                    background: 'var(--accent)',
+                    color: 'var(--accent-text)',
                     fontSize: '13px',
                     fontWeight: 600,
                     display: 'inline-flex',
@@ -606,8 +606,8 @@ export default function PhoneConnectModal({
                     padding: '0 12px',
                     borderRadius: '10px',
                     background: 'transparent',
-                    border: '1px solid #292B30',
-                    color: '#9A9A9F',
+                    border: '1px solid var(--border)',
+                    color: 'var(--text-body)',
                     fontSize: '12.5px',
                     display: 'inline-flex',
                     alignItems: 'center',
@@ -630,13 +630,13 @@ export default function PhoneConnectModal({
                     gap: '8px',
                     padding: '10px 12px',
                     borderRadius: '10px',
-                    background: 'rgba(217, 255, 128, 0.08)',
-                    border: '1px solid rgba(217, 255, 128, 0.28)',
+                    background: 'var(--accent-dim)',
+                    border: '1px solid var(--accent)',
                     fontSize: '12.5px',
-                    color: '#F5F3ED'
+                    color: 'var(--text-primary)'
                   }}
                 >
-                  <CheckCircle2 size={15} color="#D9FF80" style={{ flexShrink: 0 }} />
+                  <CheckCircle2 size={15} color="var(--accent)" style={{ flexShrink: 0 }} />
                   <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     Paired · {getLastWorkingUrl() || serverUrl || usbUrl}
                   </span>
@@ -656,11 +656,11 @@ export default function PhoneConnectModal({
               </div>
 
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <div style={{ flex: 1, height: '1px', background: '#292B30' }} />
-                <span style={{ fontSize: '10.5px', color: '#797D86', textTransform: 'uppercase' }}>
+                <div style={{ flex: 1, height: '1px', background: 'var(--border)' }} />
+                <span style={{ fontSize: '10.5px', color: 'var(--text-dim)', textTransform: 'uppercase' }}>
                   or enter manually
                 </span>
-                <div style={{ flex: 1, height: '1px', background: '#292B30' }} />
+                <div style={{ flex: 1, height: '1px', background: 'var(--border)' }} />
               </div>
 
               <div>
@@ -674,7 +674,7 @@ export default function PhoneConnectModal({
                     }}
                     style={{
                       background: 'transparent',
-                      color: '#D9FF80',
+                      color: 'var(--accent)',
                       fontSize: '11.5px',
                       fontWeight: 600,
                       display: 'inline-flex',
@@ -717,8 +717,8 @@ export default function PhoneConnectModal({
                     flex: 1,
                     height: '44px',
                     borderRadius: '10px',
-                    background: '#D9FF80',
-                    color: '#101109',
+                    background: 'var(--accent)',
+                    color: 'var(--accent-text)',
                     fontSize: '13.5px',
                     fontWeight: 600
                   }}
@@ -736,8 +736,8 @@ export default function PhoneConnectModal({
                       padding: '0 12px',
                       borderRadius: '10px',
                       background: 'transparent',
-                      border: '1px solid #292B30',
-                      color: '#E06C75',
+                      border: '1px solid var(--border)',
+                      color: 'var(--danger)',
                       display: 'inline-flex',
                       alignItems: 'center',
                       gap: '5px',

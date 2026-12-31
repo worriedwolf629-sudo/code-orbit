@@ -20,6 +20,7 @@ import { CODE_PALETTE } from '../utils/codeOrbitTheme';
 import { detectLanguage, normalizeLanguage } from '../utils/languageDetect';
 import { cleanPastedContent } from '../utils/clipboardClean';
 import { getFontStack, useReadingPrefs } from '../utils/readingPrefs';
+import { useAppTheme } from '../utils/appTheme';
 
 const codeOrbitEditorTheme = EditorView.theme(
   {
@@ -126,6 +127,24 @@ const codeOrbitHighlightStyle = HighlightStyle.define([
   { tag: [t.heading], color: CODE_PALETTE.classes }
 ]);
 
+const codeOrbitLightHighlightStyle = HighlightStyle.define([
+  { tag: [t.keyword, t.controlKeyword, t.operatorKeyword, t.modifier, t.moduleKeyword, t.definitionKeyword], color: '#CF222E' },
+  { tag: [t.typeName, t.standard(t.typeName)], color: '#0550AE' },
+  { tag: [t.className, t.namespace], color: '#953800' },
+  { tag: [t.string, t.special(t.string), t.docString], color: '#0A3069' },
+  { tag: [t.number, t.integer, t.float, t.bool, t.null, t.atom, t.constant(t.name)], color: '#0550AE' },
+  { tag: [t.function(t.variableName), t.function(t.propertyName), t.labelName], color: '#8250DF' },
+  { tag: [t.variableName, t.propertyName, t.definition(t.variableName)], color: '#1F2328' },
+  { tag: [t.comment, t.lineComment, t.blockComment, t.docComment], color: '#6E7781', fontStyle: 'italic' },
+  { tag: [t.operator, t.compareOperator, t.arithmeticOperator, t.logicOperator, t.bitwiseOperator], color: '#CF222E' },
+  { tag: [t.processingInstruction, t.meta], color: '#CF222E' },
+  { tag: [t.bracket, t.brace, t.squareBracket, t.paren, t.punctuation, t.separator], color: '#1F2328' },
+  { tag: [t.self, t.tagName, t.standard(t.variableName)], color: '#116329' },
+  { tag: [t.attributeName], color: '#0550AE' },
+  { tag: [t.escape], color: '#0550AE' },
+  { tag: [t.heading], color: '#0550AE' }
+]);
+
 async function loadLanguageExtension(language) {
   const lang = normalizeLanguage(language);
   try {
@@ -208,11 +227,13 @@ export default function CodeEditor({
   wordWrap
 }) {
   const { prefs } = useReadingPrefs();
+  const { resolved: appTheme } = useAppTheme();
   const effectiveWrap = wordWrap !== undefined ? wordWrap : prefs.wordWrap;
   const hostRef = useRef(null);
   const viewRef = useRef(null);
   const langCompartmentRef = useRef(new Compartment());
   const wrapCompartmentRef = useRef(new Compartment());
+  const highlightCompartmentRef = useRef(new Compartment());
   const onChangeRef = useRef(onChange);
   const onDetectRef = useRef(onDetectLanguage);
   const onPasteCleanedRef = useRef(onPasteCleaned);
@@ -235,6 +256,7 @@ export default function CodeEditor({
 
     const langCompartment = langCompartmentRef.current;
     const wrapCompartment = wrapCompartmentRef.current;
+    const highlightCompartment = highlightCompartmentRef.current;
 
     const state = EditorState.create({
       doc: value,
@@ -248,7 +270,9 @@ export default function CodeEditor({
         cmPlaceholder(placeholder),
         keymap.of([indentWithTab, ...defaultKeymap, ...historyKeymap]),
         codeOrbitEditorTheme,
-        syntaxHighlighting(codeOrbitHighlightStyle),
+        highlightCompartment.of(
+          syntaxHighlighting(appTheme === 'light' ? codeOrbitLightHighlightStyle : codeOrbitHighlightStyle)
+        ),
         wrapCompartment.of(effectiveWrap ? EditorView.lineWrapping : []),
         langCompartment.of([]),
         EditorView.updateListener.of((update) => {
@@ -330,6 +354,16 @@ export default function CodeEditor({
       effects: wrapCompartmentRef.current.reconfigure(effectiveWrap ? EditorView.lineWrapping : [])
     });
   }, [effectiveWrap]);
+
+  // Reconfigure syntax colors when switching Dark / Light app theme
+  useEffect(() => {
+    if (!viewRef.current) return;
+    viewRef.current.dispatch({
+      effects: highlightCompartmentRef.current.reconfigure(
+        syntaxHighlighting(appTheme === 'light' ? codeOrbitLightHighlightStyle : codeOrbitHighlightStyle)
+      )
+    });
+  }, [appTheme]);
 
   // Sync external value updates (e.g. Paste button or reset)
   useEffect(() => {

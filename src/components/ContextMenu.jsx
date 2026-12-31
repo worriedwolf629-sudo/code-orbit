@@ -132,11 +132,11 @@ export default function ContextMenu({ state, onClose }) {
           left: `${left}px`,
           top: `${top}px`,
           width: `${menuWidth}px`,
-          background: '#202227',
-          border: '1px solid #30363D',
+          background: 'var(--bg-raised)',
+          border: '1px solid var(--border-focus)',
           borderRadius: '12px',
           padding: '6px',
-          boxShadow: '0 14px 36px rgba(0, 0, 0, 0.6)',
+          boxShadow: '0 14px 36px rgba(0, 0, 0, 0.28)',
           display: 'flex',
           flexDirection: 'column',
           gap: '2px',
@@ -148,10 +148,10 @@ export default function ContextMenu({ state, onClose }) {
             style={{
               padding: '6px 10px 7px',
               marginBottom: '2px',
-              borderBottom: '1px solid #292B30',
+              borderBottom: '1px solid var(--border)',
               fontSize: '11.5px',
               fontWeight: 600,
-              color: '#9A9A9F',
+              color: 'var(--text-body)',
               overflow: 'hidden',
               textOverflow: 'ellipsis',
               whiteSpace: 'nowrap'
@@ -178,7 +178,7 @@ export default function ContextMenu({ state, onClose }) {
                 padding: '8px 10px',
                 borderRadius: '8px',
                 background: 'transparent',
-                color: item.danger ? '#E06C75' : '#F5F3ED',
+                color: item.danger ? 'var(--danger)' : 'var(--text-primary)',
                 fontSize: '13.5px',
                 fontWeight: 500,
                 display: 'flex',
@@ -187,7 +187,7 @@ export default function ContextMenu({ state, onClose }) {
                 textAlign: 'left'
               }}
             >
-              {Icon && <Icon size={15} color={item.danger ? '#E06C75' : '#9A9A9F'} />}
+              {Icon && <Icon size={15} color={item.danger ? 'var(--danger)' : 'var(--text-body)'} />}
               <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {item.label}
               </span>

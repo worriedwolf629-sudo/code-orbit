@@ -32,6 +32,7 @@ export const CODE_PALETTE = {
 
 export const SYNTAX_THEMES = [
   { id: 'codeorbit-dark', name: 'CodeOrbit Default', bg: '#0D0E12', headerBg: '#191B20', border: '#292B30' },
+  { id: 'github-light', name: 'GitHub Light', bg: '#F6F8FA', headerBg: '#ECEFF3', border: '#D8DEE4', isLight: true },
   { id: 'github-dark', name: 'GitHub Dark', bg: '#0D1117', headerBg: '#161B22', border: '#30363D' },
   { id: 'one-dark-pro', name: 'One Dark Pro', bg: '#21252B', headerBg: '#1B1E23', border: '#2E333B' },
   { id: 'dracula', name: 'Dracula', bg: '#1E1F29', headerBg: '#191A22', border: '#323444' },

@@ -1155,3 +1155,223 @@
     transition: none !important;
   }
 }
+
+/* ============================================================================
+   Light Mode Overrides (Code Viewer & Reading Settings Sheet)
+   ============================================================================ */
+
+html[data-theme="light"] .cv-root {
+  background-color: #FFFFFF;
+  color: #141518;
+  --cv-accent: #4D7C0F;
+  --cv-accent-pressed: #3F6212;
+  --cv-accent-text: #FFFFFF;
+  --cv-bg: #FFFFFF;
+  --cv-toolbar: #F2F4F7;
+  --cv-elevated: #ECECE8;
+  --cv-text: #141518;
+  --cv-secondary: #4A4D55;
+  --cv-muted: #6C707A;
+  --cv-divider: #E0E0DA;
+  --cv-bookmark: #D97706;
+}
+
+html[data-theme="light"] .cv-topnav,
+html[data-theme="light"] .cv-tabs-sticky,
+html[data-theme="light"] .cv-scroll,
+html[data-theme="light"] .cv-bottom-bar,
+html[data-theme="light"] .cv-focus-root,
+html[data-theme="light"] .cv-recall-mask {
+  background-color: #FFFFFF;
+  color: #141518;
+}
+
+html[data-theme="light"] .cv-tabs,
+html[data-theme="light"] .cv-bottom-bar,
+html[data-theme="light"] .cv-toolbar,
+html[data-theme="light"] .cv-details-list,
+html[data-theme="light"] .cv-detail-row,
+html[data-theme="light"] .cv-note-section,
+html[data-theme="light"] .cv-menu,
+html[data-theme="light"] .cv-menu-divider,
+html[data-theme="light"] .cv-score-btn,
+html[data-theme="light"] .rs-sheet,
+html[data-theme="light"] .rs-header,
+html[data-theme="light"] .rs-stepper,
+html[data-theme="light"] .rs-option-btn,
+html[data-theme="light"] .rs-theme-swatch,
+html[data-theme="light"] .rs-seg,
+html[data-theme="light"] .rs-toggles,
+html[data-theme="light"] .rs-toggle-row,
+html[data-theme="light"] .rs-reset-btn {
+  border-color: #E0E0DA;
+}
+
+html[data-theme="light"] .cv-toolbar {
+  background-color: #ECEFF3;
+  border-bottom-color: #D8DEE4;
+}
+
+html[data-theme="light"] .cv-note-section {
+  background-color: #F6F6F4;
+  color: #141518;
+}
+
+html[data-theme="light"] .cv-menu,
+html[data-theme="light"] .rs-sheet {
+  background-color: #FFFFFF;
+  color: #141518;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.14);
+}
+
+html[data-theme="light"] .cv-menu-divider {
+  background-color: #E0E0DA;
+}
+
+html[data-theme="light"] .cv-menu-item:hover,
+html[data-theme="light"] .cv-menu-item:active,
+html[data-theme="light"] .cv-nav-icon:active,
+html[data-theme="light"] .cv-aa-btn:active,
+html[data-theme="light"] .cv-icon-btn:active,
+html[data-theme="light"] .cv-btn-edit:active {
+  background: rgba(0, 0, 0, 0.06);
+}
+
+html[data-theme="light"] .cv-toolbar-lang,
+html[data-theme="light"] .cv-aa-btn,
+html[data-theme="light"] .cv-icon-btn,
+html[data-theme="light"] .cv-nav-back,
+html[data-theme="light"] .cv-title,
+html[data-theme="light"] .cv-breadcrumb-subject,
+html[data-theme="light"] .cv-tab.is-active,
+html[data-theme="light"] .cv-btn-edit,
+html[data-theme="light"] .cv-menu-item,
+html[data-theme="light"] .cv-note-text,
+html[data-theme="light"] .cv-trap-text,
+html[data-theme="light"] .cv-detail-row dd,
+html[data-theme="light"] .cv-recall-title,
+html[data-theme="light"] .cv-delete-msg,
+html[data-theme="light"] .cv-code-inner,
+html[data-theme="light"] .rs-title,
+html[data-theme="light"] .rs-label,
+html[data-theme="light"] .rs-row-label,
+html[data-theme="light"] .rs-stepper-btn,
+html[data-theme="light"] .rs-stepper-val,
+html[data-theme="light"] .rs-toggle-row,
+html[data-theme="light"] .rs-option-btn.is-active {
+  color: #141518;
+}
+
+html[data-theme="light"] .cv-meta,
+html[data-theme="light"] .cv-nav-icon,
+html[data-theme="light"] .cv-tab,
+html[data-theme="light"] .cv-detail-row dt,
+html[data-theme="light"] .cv-section-heading,
+html[data-theme="light"] .cv-breadcrumb-slash,
+html[data-theme="light"] .cv-meta-muted,
+html[data-theme="light"] .cv-empty-pane,
+html[data-theme="light"] .cv-recall-sub,
+html[data-theme="light"] .rs-close-btn,
+html[data-theme="light"] .rs-option-btn,
+html[data-theme="light"] .rs-seg-btn,
+html[data-theme="light"] .rs-reset-btn {
+  color: #4A4D55;
+}
+
+html[data-theme="light"] .cv-nav-icon.is-starred {
+  color: #D97706;
+}
+
+html[data-theme="light"] .cv-breadcrumb-serial,
+html[data-theme="light"] .cv-icon-btn.is-copied,
+html[data-theme="light"] .cv-text-link {
+  color: #4D7C0F;
+}
+
+html[data-theme="light"] .cv-tab::after {
+  background: #4D7C0F;
+}
+
+html[data-theme="light"] .cv-btn-edit {
+  border-color: #D0D0C8;
+}
+
+html[data-theme="light"] .cv-btn-recall,
+html[data-theme="light"] .cv-save-btn,
+html[data-theme="light"] .cv-recall-btn {
+  background: #4D7C0F;
+  color: #FFFFFF;
+}
+
+html[data-theme="light"] .cv-btn-recall:active,
+html[data-theme="light"] .cv-save-btn:active {
+  background: #3F6212;
+}
+
+html[data-theme="light"] .cv-score-btn {
+  background: #F6F6F4;
+  color: #141518;
+}
+
+html[data-theme="light"] .cv-score-btn.is-knew.is-selected {
+  background: rgba(77, 124, 15, 0.12);
+  border-color: #4D7C0F;
+  color: #3F6212;
+}
+
+html[data-theme="light"] .cv-delete-cancel {
+  background: #ECECE8;
+  border-color: #D8DEE4;
+  color: #141518;
+}
+
+html[data-theme="light"] .cv-code-line.is-current {
+  background-color: rgba(0, 0, 0, 0.035);
+}
+
+html[data-theme="light"] .cv-code-line.is-current .cv-gutter-num {
+  color: #1F2328;
+  background-image: linear-gradient(rgba(0, 0, 0, 0.035), rgba(0, 0, 0, 0.035));
+}
+
+html[data-theme="light"] .cv-code-inner ::selection,
+html[data-theme="light"] .cv-code-inner::selection {
+  background-color: #B6E3FF;
+  color: #1F2328;
+}
+
+html[data-theme="light"] .cv-gutter-num {
+  color: #6E7781;
+}
+
+html[data-theme="light"] .rs-grab-handle {
+  background: #D0D0C8;
+}
+
+html[data-theme="light"] .rs-stepper,
+html[data-theme="light"] .rs-option-btn,
+html[data-theme="light"] .rs-seg {
+  background: #F6F6F4;
+}
+
+html[data-theme="light"] .rs-option-btn.is-active {
+  border-color: #4D7C0F;
+  background: rgba(77, 124, 15, 0.10);
+}
+
+html[data-theme="light"] .rs-seg-btn.is-active {
+  background: #FFFFFF;
+  color: #4D7C0F;
+}
+
+html[data-theme="light"] .rs-switch {
+  background: #D0D0C8;
+}
+
+html[data-theme="light"] .rs-switch.is-on {
+  background: #4D7C0F;
+}
+
+html[data-theme="light"] .rs-switch.is-on .rs-switch-thumb {
+  background: #FFFFFF;
+}

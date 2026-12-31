@@ -6,9 +6,13 @@ import {
   FileJson,
   Trash2,
   Type,
-  ChevronRight
+  ChevronRight,
+  Moon,
+  Sun,
+  Monitor
 } from 'lucide-react';
 import { useReadingPrefs } from '../utils/readingPrefs';
+import { useAppTheme } from '../utils/appTheme';
 import ReadingSettingsSheet from './ReadingSettingsSheet';
 
 function SettingsRow({ icon: Icon, label, sublabel, badge, onClick, danger = false }) {
@@ -86,7 +90,14 @@ export default function SettingsView({
   onOpenTrashModal
 }) {
   const { prefs, updatePref, resetPrefs } = useReadingPrefs();
+  const { mode: themeMode, resolved: resolvedTheme, setTheme } = useAppTheme();
   const [readingOpen, setReadingOpen] = useState(false);
+
+  const themeOptions = [
+    { id: 'dark', label: 'Dark', Icon: Moon },
+    { id: 'light', label: 'Light', Icon: Sun },
+    { id: 'system', label: 'System', Icon: Monitor }
+  ];
 
   const statusColor =
     syncStatus === 'synced'
@@ -162,14 +173,79 @@ export default function SettingsView({
         </div>
       </section>
 
-      {/* Reading Preferences */}
+      {/* Appearance & Reading Preferences */}
       <section>
         <h3 style={headingStyle}>Appearance & Code Reader</h3>
         <div style={sectionStyle}>
+          <div
+            style={{
+              padding: '12px 14px',
+              borderBottom: '1px solid var(--border)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '12px',
+              flexWrap: 'wrap'
+            }}
+          >
+            <div>
+              <div style={{ fontSize: '14px', fontWeight: 500, color: 'var(--text-primary)' }}>
+                Theme
+              </div>
+              <div style={{ fontSize: '12px', color: 'var(--text-dim)' }}>
+                Switch between Dark, Light, or System appearance
+              </div>
+            </div>
+            <div
+              role="radiogroup"
+              aria-label="Theme mode"
+              style={{
+                display: 'inline-flex',
+                background: 'var(--bg-base)',
+                border: '1px solid var(--border)',
+                borderRadius: '10px',
+                padding: '3px',
+                gap: '2px'
+              }}
+            >
+              {themeOptions.map(({ id, label, Icon }) => {
+                const active = themeMode === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => setTheme(id)}
+                    style={{
+                      minHeight: '36px',
+                      padding: '0 12px',
+                      borderRadius: '7px',
+                      background: active ? 'var(--accent)' : 'transparent',
+                      color: active ? 'var(--accent-text)' : 'var(--text-body)',
+                      fontWeight: active ? 600 : 500,
+                      fontSize: '12.5px',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '5px',
+                      whiteSpace: 'nowrap'
+                    }}
+                  >
+                    <Icon size={14} />
+                    <span>{label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
           <SettingsRow
             icon={Type}
             label="Reading Preferences (Aa)"
-            sublabel={`${prefs.fontSize}px · ${prefs.wordWrap ? 'Wrap ON' : 'Horizontal scroll'} · ${prefs.theme}`}
+            sublabel={`${prefs.fontSize}px · ${prefs.wordWrap ? 'Wrap ON' : 'Horizontal scroll'} · ${
+              resolvedTheme === 'light' && prefs.theme === 'codeorbit-dark'
+                ? 'github-light (auto)'
+                : prefs.theme
+            }`}
             onClick={() => setReadingOpen(true)}
           />
         </div>
@@ -219,7 +295,7 @@ export default function SettingsView({
       </section>
 
       <div style={{ textAlign: 'center', fontSize: '12px', color: 'var(--text-dim)', paddingTop: '4px' }}>
-        CodeOrbit v2.1.1 · Offline-first SQLite + IndexedDB
+        CodeOrbit v2.1.2 · Offline-first SQLite + IndexedDB
       </div>
 
       <ReadingSettingsSheet

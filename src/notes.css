@@ -1228,3 +1228,163 @@
   align-items: center;
   justify-content: center;
 }
+
+/* ============================================================================
+   Light Mode Overrides (Academic Notes Vault & Editor)
+   ============================================================================ */
+
+html[data-theme="light"] .note-page,
+html[data-theme="light"] .note-topbar,
+html[data-theme="light"] .note-scroll,
+html[data-theme="light"] .note-prose.ProseMirror td,
+html[data-theme="light"] .note-toggle-body,
+html[data-theme="light"] .note-code-block,
+html[data-theme="light"] .note-mermaid-svg,
+html[data-theme="light"] .note-mermaid-source,
+html[data-theme="light"] .note-math-preview,
+html[data-theme="light"] .note-math-block-edit textarea {
+  background: #FFFFFF;
+  color: #1A1C20;
+}
+
+html[data-theme="light"] .note-topbar,
+html[data-theme="light"] .note-meta-line,
+html[data-theme="light"] .note-editor-toolbar,
+html[data-theme="light"] .note-highlight-bar,
+html[data-theme="light"] .note-block-bar,
+html[data-theme="light"] .note-code-head,
+html[data-theme="light"] .note-toggle-body,
+html[data-theme="light"] .notes-sheet-head,
+html[data-theme="light"] .notes-slash-item {
+  border-color: #E0E0DA;
+}
+
+html[data-theme="light"] .note-title-input,
+html[data-theme="light"] .note-title-read,
+html[data-theme="light"] .note-prose.ProseMirror h1,
+html[data-theme="light"] .note-prose.ProseMirror h2,
+html[data-theme="light"] .note-prose.ProseMirror h3,
+html[data-theme="light"] .note-prose.ProseMirror h4,
+html[data-theme="light"] .note-prose.ProseMirror strong,
+html[data-theme="light"] .note-toggle-title-input,
+html[data-theme="light"] .note-toggle-title-text,
+html[data-theme="light"] .note-diagram-ph-title,
+html[data-theme="light"] .notes-sheet-head,
+html[data-theme="light"] .notes-slash-item {
+  color: #111215;
+}
+
+html[data-theme="light"] .note-prose.ProseMirror,
+html[data-theme="light"] .note-math-display,
+html[data-theme="light"] .note-code-pre,
+html[data-theme="light"] .note-code-pre code,
+html[data-theme="light"] .note-prose.ProseMirror mark {
+  color: #1A1C20;
+}
+
+html[data-theme="light"] .note-meta-line,
+html[data-theme="light"] .note-prose.ProseMirror blockquote,
+html[data-theme="light"] .note-code-lang,
+html[data-theme="light"] .note-block-label,
+html[data-theme="light"] .note-math-block-head,
+html[data-theme="light"] .note-image-caption,
+html[data-theme="light"] .note-image-caption-input,
+html[data-theme="light"] .note-diagram-ph-sub,
+html[data-theme="light"] .note-mini-btn,
+html[data-theme="light"] .note-tb-btn {
+  color: #4A4D55;
+}
+
+html[data-theme="light"] .note-prose.ProseMirror a {
+  color: #3F6212;
+}
+
+html[data-theme="light"] .note-prose.ProseMirror code:not(pre code) {
+  background: #F1F3F5;
+  border-color: #D8DEE4;
+  color: #1F2328;
+}
+
+html[data-theme="light"] .note-prose.ProseMirror th,
+html[data-theme="light"] .note-block-bar,
+html[data-theme="light"] .note-code-head,
+html[data-theme="light"] .note-callout,
+html[data-theme="light"] .note-math-block,
+html[data-theme="light"] .note-image-toolbar,
+html[data-theme="light"] .note-image-missing,
+html[data-theme="light"] .note-diagram-ph-inner,
+html[data-theme="light"] .note-mermaid-block,
+html[data-theme="light"] .note-toggle,
+html[data-theme="light"] .note-editor-toolbar,
+html[data-theme="light"] .notes-sheet-card,
+html[data-theme="light"] .note-hl-swatch,
+html[data-theme="light"] .note-hl-clear {
+  background: #F6F6F4;
+  border-color: #E0E0DA;
+  color: #141518;
+}
+
+html[data-theme="light"] .note-highlight-bar {
+  background: #ECECE8;
+}
+
+html[data-theme="light"] .note-prose.ProseMirror th,
+html[data-theme="light"] .note-prose.ProseMirror td,
+html[data-theme="light"] .note-prose.ProseMirror .tableWrapper,
+html[data-theme="light"] .note-code-block,
+html[data-theme="light"] .note-image-wrap,
+html[data-theme="light"] .note-math-preview,
+html[data-theme="light"] .note-math-block-edit textarea {
+  border-color: #D8DEE4;
+}
+
+html[data-theme="light"] .note-prose.ProseMirror blockquote,
+html[data-theme="light"] .note-prose.ProseMirror hr {
+  border-color: #D0D0C8;
+}
+
+html[data-theme="light"] .note-callout {
+  border-left-color: #4D7C0F;
+}
+
+html[data-theme="light"] .note-callout.is-warning { border-left-color: #B45309; }
+html[data-theme="light"] .note-callout.is-note { border-left-color: #2563EB; }
+html[data-theme="light"] .note-callout.is-tip { border-left-color: #15803D; }
+
+html[data-theme="light"] .note-callout-head { color: #3F6212; }
+html[data-theme="light"] .note-callout.is-warning .note-callout-head { color: #B45309; }
+html[data-theme="light"] .note-callout.is-note .note-callout-head { color: #2563EB; }
+html[data-theme="light"] .note-callout.is-tip .note-callout-head { color: #15803D; }
+
+html[data-theme="light"] .note-mini-btn:hover,
+html[data-theme="light"] .note-tb-btn:hover,
+html[data-theme="light"] .notes-slash-item:hover {
+  background: rgba(0, 0, 0, 0.05);
+  color: #141518;
+}
+
+html[data-theme="light"] .note-mini-btn.is-active,
+html[data-theme="light"] .note-tb-btn.is-active {
+  background: rgba(77, 124, 15, 0.14);
+  border-color: #4D7C0F;
+  color: #3F6212;
+}
+
+html[data-theme="light"] .note-mini-btn.is-accent {
+  background: #4D7C0F;
+  color: #FFFFFF;
+}
+
+html[data-theme="light"] .note-tb-sep {
+  background: #D8DEE4;
+}
+
+html[data-theme="light"] .note-hl-swatch.is-active {
+  border-color: #141518;
+}
+
+html[data-theme="light"] .notes-slash-icon {
+  background: #FFFFFF;
+  border-color: #E0E0DA;
+  color: #4D7C0F;
+}

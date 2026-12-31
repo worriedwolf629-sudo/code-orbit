@@ -52,10 +52,10 @@ export default function DarkSelect({
           width: compact ? 'auto' : '100%',
           minHeight: compact ? '30px' : '42px',
           padding: compact ? '4px 10px' : '9px 12px',
-          background: '#191B20',
-          border: `1px solid ${open ? '#D9FF80' : '#292B30'}`,
+          background: 'var(--bg-surface)',
+          border: `1px solid ${open ? 'var(--accent)' : 'var(--border)'}`,
           borderRadius: compact ? '7px' : '10px',
-          color: '#F5F3ED',
+          color: 'var(--text-primary)',
           fontSize: compact ? '12px' : '13.5px',
           display: 'flex',
           alignItems: 'center',
@@ -70,14 +70,14 @@ export default function DarkSelect({
             overflow: 'hidden',
             textOverflow: 'ellipsis',
             whiteSpace: 'nowrap',
-            color: selected ? '#F5F3ED' : '#797D86'
+            color: selected ? 'var(--text-primary)' : 'var(--text-dim)'
           }}
         >
           {selected ? selected.label : placeholder}
         </span>
         <ChevronDown
           size={compact ? 13 : 15}
-          color="#9A9A9F"
+          color="var(--text-body)"
           style={{
             flexShrink: 0,
             transform: open ? 'rotate(180deg)' : 'none',
@@ -97,12 +97,12 @@ export default function DarkSelect({
             minWidth: compact ? '156px' : '100%',
             maxHeight: '260px',
             overflowY: 'auto',
-            background: '#202227',
-            border: '1px solid #30363D',
+            background: 'var(--bg-raised)',
+            border: '1px solid var(--border-focus)',
             borderRadius: '10px',
             padding: '4px',
             zIndex: 250,
-            boxShadow: '0 10px 28px rgba(0, 0, 0, 0.55)',
+            boxShadow: '0 10px 28px rgba(0, 0, 0, 0.25)',
             display: 'flex',
             flexDirection: 'column',
             gap: '2px'
@@ -125,8 +125,8 @@ export default function DarkSelect({
                   minHeight: '36px',
                   padding: '7px 10px',
                   borderRadius: '7px',
-                  background: isActive ? 'rgba(217, 255, 128, 0.12)' : 'transparent',
-                  color: isActive ? '#D9FF80' : '#F5F3ED',
+                  background: isActive ? 'var(--accent-dim)' : 'transparent',
+                  color: isActive ? 'var(--accent)' : 'var(--text-primary)',
                   fontSize: compact ? '12px' : '13px',
                   fontWeight: isActive ? 600 : 400,
                   display: 'flex',
@@ -139,7 +139,7 @@ export default function DarkSelect({
                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {opt.label}
                 </span>
-                {isActive && <Check size={14} color="#D9FF80" style={{ flexShrink: 0 }} />}
+                {isActive && <Check size={14} color="var(--accent)" style={{ flexShrink: 0 }} />}
               </button>
             );
           })}

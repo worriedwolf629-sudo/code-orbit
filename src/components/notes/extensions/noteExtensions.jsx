@@ -29,6 +29,7 @@ import {
 import { highlightToTokens } from '../../../utils/shikiHighlighter';
 import { normalizeLanguage } from '../../../utils/languageDetect';
 import { getAttachmentObjectUrl } from '../../../utils/noteAttachments';
+import { useAppTheme } from '../../../utils/appTheme';
 import DarkSelect from '../../DarkSelect';
 
 const NOTE_CODE_LANGUAGES = [
@@ -439,7 +440,7 @@ function DiagramPlaceholderView({ node, editor, deleteNode, getPos }) {
             <button type="button" className="note-mini-btn is-accent" onClick={handlePaste}>
               Paste image
             </button>
-            <button type="button" className="note-mini-btn" style={{ borderColor: '#3A3D45', color: '#EDEDED' }} onClick={handleInsert}>
+            <button type="button" className="note-mini-btn" style={{ borderColor: 'var(--border-focus)', color: 'var(--text-primary)' }} onClick={handleInsert}>
               Upload
             </button>
             <button type="button" className="note-mini-btn is-danger" onClick={() => deleteNode()} title="Remove placeholder">
@@ -476,36 +477,52 @@ export const DiagramPlaceholder = Node.create({
 // 5. MERMAID DIAGRAM BLOCK (Lazy-loaded, securityLevel: 'strict')
 // ============================================================================
 
-let mermaidInitPromise = null;
-async function getMermaid() {
-  if (!mermaidInitPromise) {
-    mermaidInitPromise = import('mermaid').then((mod) => {
-      const m = mod.default || mod;
-      m.initialize({
-        startOnLoad: false,
-        securityLevel: 'strict',
-        theme: 'dark',
-        themeVariables: {
-          background: '#191B20',
-          primaryColor: '#202227',
-          primaryBorderColor: '#3A3D45',
-          primaryTextColor: '#EDEDED',
-          lineColor: '#A1A1AA',
-          secondaryColor: '#191B20',
-          tertiaryColor: '#0D0E12',
-          fontFamily: 'Geist Sans, system-ui, sans-serif'
-        }
-      });
-      return m;
-    });
+let mermaidModPromise = null;
+let mermaidLastTheme = null;
+async function getMermaid(appTheme = 'dark') {
+  if (!mermaidModPromise) {
+    mermaidModPromise = import('mermaid').then((mod) => mod.default || mod);
   }
-  return mermaidInitPromise;
+  const m = await mermaidModPromise;
+  const target = appTheme === 'light' ? 'light' : 'dark';
+  if (mermaidLastTheme !== target) {
+    m.initialize({
+      startOnLoad: false,
+      securityLevel: 'strict',
+      theme: target === 'light' ? 'default' : 'dark',
+      themeVariables:
+        target === 'light'
+          ? {
+              background: '#FFFFFF',
+              primaryColor: '#F2F4F7',
+              primaryBorderColor: '#94A3B8',
+              primaryTextColor: '#1F2328',
+              lineColor: '#4A4D55',
+              secondaryColor: '#F6F6F4',
+              tertiaryColor: '#FFFFFF',
+              fontFamily: 'Geist Sans, system-ui, sans-serif'
+            }
+          : {
+              background: '#191B20',
+              primaryColor: '#202227',
+              primaryBorderColor: '#3A3D45',
+              primaryTextColor: '#EDEDED',
+              lineColor: '#A1A1AA',
+              secondaryColor: '#191B20',
+              tertiaryColor: '#0D0E12',
+              fontFamily: 'Geist Sans, system-ui, sans-serif'
+            }
+    });
+    mermaidLastTheme = target;
+  }
+  return m;
 }
 
 let mermaidSeq = 1;
 
 function MermaidBlockView({ node, updateAttributes, editor, deleteNode }) {
   const isEditable = useNoteEditable(editor);
+  const { resolved: appTheme } = useAppTheme();
   const [mode, setMode] = useState(node.attrs.source?.trim() ? 'preview' : 'source');
   const [svg, setSvg] = useState('');
   const [err, setErr] = useState('');
@@ -524,7 +541,7 @@ function MermaidBlockView({ node, updateAttributes, editor, deleteNode }) {
       return;
     }
     if (mode !== 'preview') return;
-    getMermaid()
+    getMermaid(appTheme)
       .then((mermaid) => mermaid.render(`co-mmd-${mermaidSeq++}`, src))
       .then(({ svg: rawSvg }) => {
         if (!alive) return;
@@ -544,7 +561,7 @@ function MermaidBlockView({ node, updateAttributes, editor, deleteNode }) {
     return () => {
       alive = false;
     };
-  }, [node.attrs.source, mode, draft]);
+  }, [node.attrs.source, mode, draft, appTheme]);
 
   return (
     <NodeViewWrapper className="note-mermaid-block" contentEditable={false}>
@@ -785,6 +802,8 @@ export const ToggleSection = Node.create({
 
 function NoteCodeBlockView({ node, updateAttributes, editor, deleteNode }) {
   const isEditable = useNoteEditable(editor);
+  const { resolved: appTheme } = useAppTheme();
+  const shikiTheme = appTheme === 'light' ? 'github-light' : 'codeorbit-dark';
   const lang = normalizeLanguage(node.attrs.language || 'plaintext');
   const codeText = node.textContent || '';
   const [wrap, setWrap] = useState(false);
@@ -794,13 +813,13 @@ function NoteCodeBlockView({ node, updateAttributes, editor, deleteNode }) {
   useEffect(() => {
     if (isEditable) return;
     let alive = true;
-    highlightToTokens(codeText, lang, 'codeorbit-dark').then((res) => {
+    highlightToTokens(codeText, lang, shikiTheme).then((res) => {
       if (alive) setLines(res.lines);
     });
     return () => {
       alive = false;
     };
-  }, [codeText, lang, isEditable]);
+  }, [codeText, lang, isEditable, shikiTheme]);
 
   const handleCopy = async () => {
     try {

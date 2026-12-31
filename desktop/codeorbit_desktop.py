@@ -830,7 +830,7 @@ def make_handler(state):
             if path == "/api/local-sync/health":
                 self._send_json(
                     200,
-                    {"ok": True, "app": "codeorbit", "version": "2.1.1"},
+                    {"ok": True, "app": "codeorbit", "version": "2.1.2"},
                 )
                 return
 
@@ -1363,6 +1363,31 @@ def run_desktop_window(port, token, server_to_stop=None, adb_bridge=None):
             session.connect("download-started", self._on_download_started)
 
             ucm = WebKit.UserContentManager()
+            webview_ref = {"wv": None}
+
+            def on_theme_msg(_mgr, value):
+                try:
+                    mode_str = value.to_string() if hasattr(value, "to_string") else str(value)
+                except Exception:
+                    mode_str = "dark"
+                is_light = mode_str == "light"
+                if settings_gtk is not None:
+                    try:
+                        settings_gtk.set_property("gtk-interface-color-scheme", 1 if is_light else 2)
+                    except Exception:
+                        pass
+                bg = "#FFFFFF" if is_light else "#0D0E12"
+                css.load_from_data(f"window {{ background-color: {bg}; }}".encode("utf-8"))
+                if webview_ref["wv"] is not None:
+                    r = Gdk.RGBA()
+                    r.parse(bg)
+                    webview_ref["wv"].set_background_color(r)
+
+            try:
+                ucm.register_script_message_handler("codeorbitTheme")
+                ucm.connect("script-message-received::codeorbitTheme", on_theme_msg)
+            except Exception:
+                pass
             boot_payload = json.dumps(
                 {
                     "serverUrl": origin,
@@ -1397,6 +1422,7 @@ def run_desktop_window(port, token, server_to_stop=None, adb_bridge=None):
                 user_content_manager=ucm,
                 settings=web_settings,
             )
+            webview_ref["wv"] = webview
             rgba = Gdk.RGBA()
             rgba.parse("#0D0E12")
             webview.set_background_color(rgba)

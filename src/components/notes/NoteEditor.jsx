@@ -1022,7 +1022,7 @@ export default function NoteEditor({
                 <X size={18} />
               </button>
             </div>
-            <div style={{ padding: '10px 14px', borderBottom: '1px solid #292B30' }}>
+            <div style={{ padding: '10px 14px', borderBottom: '1px solid var(--border)' }}>
               <input
                 type="text"
                 autoFocus
@@ -1031,11 +1031,11 @@ export default function NoteEditor({
                 onChange={(e) => setInsertFilter(e.target.value)}
                 style={{
                   width: '100%',
-                  background: '#0D0E12',
-                  border: '1px solid #292B30',
+                  background: 'var(--bg-base)',
+                  border: '1px solid var(--border)',
                   borderRadius: '8px',
                   padding: '9px 12px',
-                  color: '#F5F3ED',
+                  color: 'var(--text-primary)',
                   fontSize: '13.5px',
                   outline: 'none'
                 }}
@@ -1056,7 +1056,7 @@ export default function NoteEditor({
                     </span>
                     <div>
                       <div style={{ fontSize: '14px', fontWeight: 600 }}>{item.label}</div>
-                      <div style={{ fontSize: '12px', color: '#A1A1AA' }}>{item.desc}</div>
+                      <div style={{ fontSize: '12px', color: 'var(--text-body)' }}>{item.desc}</div>
                     </div>
                   </button>
                 );
@@ -1098,7 +1098,7 @@ export default function NoteEditor({
                 <span className="notes-slash-icon"><FileCode2 size={16} /></span>
                 <div>
                   <div style={{ fontSize: '14px', fontWeight: 600 }}>Paste Markdown</div>
-                  <div style={{ fontSize: '12px', color: '#A1A1AA' }}>Convert ChatGPT Markdown to rich blocks</div>
+                  <div style={{ fontSize: '12px', color: 'var(--text-body)' }}>Convert ChatGPT Markdown to rich blocks</div>
                 </div>
               </button>
               <button
@@ -1186,9 +1186,9 @@ export default function NoteEditor({
                 onChange={(e) => setPasteText(e.target.value)}
                 style={{
                   width: '100%',
-                  background: '#0D0E12',
-                  color: '#EDEDED',
-                  border: '1px solid #292B30',
+                  background: 'var(--bg-base)',
+                  color: 'var(--text-primary)',
+                  border: '1px solid var(--border)',
                   borderRadius: '10px',
                   padding: '10px 12px',
                   fontFamily: 'var(--font-mono)',
