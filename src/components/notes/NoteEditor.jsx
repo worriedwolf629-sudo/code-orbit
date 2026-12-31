@@ -73,6 +73,7 @@ import {
   formatRelativeTime
 } from '../../utils/noteSchema';
 import { getPendingNotesSyncCount } from '../../utils/notesSync';
+import { copyToClipboard } from '../../utils/clipboard';
 
 const SLASH_ITEMS = [
   { id: 'h1', label: 'Heading 1', desc: 'Large section title', icon: Heading2 },
@@ -130,11 +131,13 @@ export default function NoteEditor({
   const [pasteText, setPasteText] = useState('');
   const [lightbox, setLightbox] = useState(null); // { src, caption }
   const [highlightPickerOpen, setHighlightPickerOpen] = useState(false);
+  const [selToolbar, setSelToolbar] = useState(null); // { from, to, top, left, text, activeColor }
 
   const scrollRef = useRef(null);
   const fileInputRef = useRef(null);
   const pendingImagePosRef = useRef(null); // { pos, action: 'insert' | 'replace' }
   const saveTimerRef = useRef(null);
+  const selTimerRef = useRef(null);
   const latestTitleRef = useRef(title);
   const latestNoteRef = useRef(note);
   const titleInputRef = useRef(null);
@@ -483,7 +486,168 @@ export default function NoteEditor({
   useEffect(() => {
     if (!editor || editor.isDestroyed) return;
     editor.setEditable(mode === 'edit');
+    setSelToolbar(null);
   }, [editor, mode]);
+
+  // Helper: map current DOM selection inside .note-prose to ProseMirror [from, to]
+  const readDomSelectionInNote = useCallback(() => {
+    const ed = editorRef.current;
+    if (!ed || ed.isDestroyed || typeof window === 'undefined') return null;
+    const domSel = window.getSelection();
+    if (!domSel || domSel.rangeCount === 0 || domSel.isCollapsed) return null;
+    const range = domSel.getRangeAt(0);
+    const text = domSel.toString();
+    if (!text || !text.trim()) return null;
+
+    const proseEl = ed.view?.dom;
+    if (!proseEl || !proseEl.contains(range.startContainer) || !proseEl.contains(range.endContainer)) {
+      return null;
+    }
+    const startEl =
+      range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
+    if (
+      startEl?.closest?.(
+        'input, textarea, pre, code.note-code-raw, .note-code-block, .note-mermaid-block, .note-math-block, .notes-sheet-card'
+      )
+    ) {
+      return null;
+    }
+
+    let from;
+    let to;
+    try {
+      const p1 = ed.view.posAtDOM(range.startContainer, range.startOffset);
+      const p2 = ed.view.posAtDOM(range.endContainer, range.endOffset);
+      from = Math.min(p1, p2);
+      to = Math.max(p1, p2);
+    } catch {
+      return null;
+    }
+    const docSize = ed.state.doc.content.size;
+    from = Math.max(1, Math.min(from, docSize));
+    to = Math.max(from, Math.min(to, docSize));
+    if (to <= from) return null;
+
+    const highlightType = ed.state.schema.marks.highlight;
+    let activeColor = null;
+    if (highlightType) {
+      ed.state.doc.nodesBetween(from, to, (node) => {
+        if (!node.isText || activeColor) return;
+        const m = node.marks?.find((mk) => mk.type === highlightType);
+        if (m?.attrs?.color) activeColor = m.attrs.color;
+      });
+    }
+
+    const rawRect = range.getBoundingClientRect();
+    const rect =
+      rawRect.width > 0 || rawRect.height > 0 ? rawRect : range.getClientRects()[0] || null;
+    if (!rect) return null;
+
+    return { from, to, text, rect, activeColor };
+  }, []);
+
+  const showSelectionToolbar = useCallback(
+    (anchor = null) => {
+      if (insertSheetOpen || menuOpen || pasteModalMode || lightbox) {
+        setSelToolbar(null);
+        return;
+      }
+      const info = readDomSelectionInNote();
+      if (!info) {
+        setSelToolbar(null);
+        return;
+      }
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const barW = Math.min(info.activeColor ? 320 : 280, vw - 16);
+      const barH = 48;
+      const isTouch = window.matchMedia?.('(pointer: coarse)')?.matches;
+      const baseX = anchor ? anchor.x : info.rect.left + info.rect.width / 2;
+      const left = Math.max(8, Math.min(baseX - barW / 2, vw - barW - 8));
+
+      let top;
+      if (anchor) {
+        top = anchor.y - barH - 12;
+        if (top < 64) top = anchor.y + 14;
+      } else if (isTouch) {
+        // Place below selection on mobile so it stays clear of Android's native Copy bubble above
+        top = info.rect.bottom + 12;
+        if (top + barH > vh - 84) top = info.rect.top - barH - 12;
+      } else {
+        top = info.rect.top - barH - 10;
+        if (top < 64) top = info.rect.bottom + 10;
+      }
+      top = Math.max(60, Math.min(top, vh - barH - (mode === 'edit' ? 68 : 16)));
+
+      setSelToolbar({
+        from: info.from,
+        to: info.to,
+        text: info.text,
+        activeColor: info.activeColor,
+        top: Math.round(top),
+        left: Math.round(left)
+      });
+    },
+    [readDomSelectionInNote, insertSheetOpen, menuOpen, pasteModalMode, lightbox, mode]
+  );
+
+  // Show floating highlight bar whenever text is selected inside the note (Read or Edit mode)
+  useEffect(() => {
+    const onSelectionChange = () => {
+      if (selTimerRef.current) clearTimeout(selTimerRef.current);
+      selTimerRef.current = setTimeout(() => {
+        showSelectionToolbar(null);
+      }, 80);
+    };
+    document.addEventListener('selectionchange', onSelectionChange);
+    return () => {
+      document.removeEventListener('selectionchange', onSelectionChange);
+      if (selTimerRef.current) clearTimeout(selTimerRef.current);
+    };
+  }, [showSelectionToolbar]);
+
+  const applySelectionHighlight = useCallback(
+    async (colorValue) => {
+      const ed = editorRef.current;
+      const current = selToolbar;
+      if (!ed || ed.isDestroyed || !current) return;
+      const highlightType = ed.state.schema.marks.highlight;
+      if (!highlightType) return;
+
+      const docSize = ed.state.doc.content.size;
+      const from = Math.max(1, Math.min(current.from, docSize));
+      const to = Math.max(from, Math.min(current.to, docSize));
+      if (to <= from) {
+        setSelToolbar(null);
+        return;
+      }
+
+      const removing = !colorValue || current.activeColor === colorValue;
+      let tr = ed.state.tr.removeMark(from, to, highlightType);
+      if (!removing) {
+        tr = tr.addMark(from, to, highlightType.create({ color: colorValue }));
+      }
+      ed.view.dispatch(tr);
+
+      // Clear DOM selection so the applied highlight color is immediately visible
+      try {
+        window.getSelection()?.removeAllRanges();
+      } catch {
+        // ignore
+      }
+      setSelToolbar(null);
+      onShowToast?.(removing ? 'Highlight removed' : 'Highlighted');
+      await commitSave(ed.getJSON(), latestTitleRef.current);
+    },
+    [selToolbar, commitSave, onShowToast]
+  );
+
+  const handleCopySelection = useCallback(async () => {
+    if (!selToolbar?.text) return;
+    const res = await copyToClipboard(selToolbar.text);
+    onShowToast?.(res.success ? 'Copied selection' : 'Copy failed, select manually');
+    setSelToolbar(null);
+  }, [selToolbar, onShowToast]);
 
   // Auto-resize title textarea in edit mode
   useEffect(() => {
@@ -553,6 +717,10 @@ export default function NoteEditor({
           setMenuOpen(false);
           return;
         }
+        if (selToolbar) {
+          setSelToolbar(null);
+          return;
+        }
         handleClose();
       }
     };
@@ -561,6 +729,7 @@ export default function NoteEditor({
       if (pasteModalMode) { setPasteModalMode(null); return true; }
       if (insertSheetOpen) { setInsertSheetOpen(false); return true; }
       if (menuOpen) { setMenuOpen(false); return true; }
+      if (selToolbar) { setSelToolbar(null); return true; }
       handleClose();
       return true;
     };
@@ -569,7 +738,7 @@ export default function NoteEditor({
       window.removeEventListener('keydown', onKey);
       if (window.__codeorbitNotesBack) delete window.__codeorbitNotesBack;
     };
-  }, [lightbox, pasteModalMode, insertSheetOpen, menuOpen, handleClose]);
+  }, [lightbox, pasteModalMode, insertSheetOpen, menuOpen, selToolbar, handleClose]);
 
   const handleTitleChange = (e) => {
     const val = e.target.value;
@@ -789,6 +958,7 @@ export default function NoteEditor({
         ref={scrollRef}
         className="note-scroll"
         onScroll={(e) => {
+          if (selToolbar) setSelToolbar(null);
           try {
             localStorage.setItem(getScrollKey(note.id), String(Math.round(e.currentTarget.scrollTop)));
           } catch {
@@ -796,7 +966,15 @@ export default function NoteEditor({
           }
         }}
       >
-        <article className="note-article">
+        <article
+          className="note-article"
+          onContextMenu={(e) => {
+            const info = readDomSelectionInNote();
+            if (!info) return;
+            e.preventDefault();
+            showSelectionToolbar({ x: e.clientX, y: e.clientY });
+          }}
+        >
           {mode === 'edit' ? (
             <textarea
               ref={titleInputRef}
@@ -829,6 +1007,58 @@ export default function NoteEditor({
           </NoteModeContext.Provider>
         </article>
       </div>
+
+      {/* Floating Selection Highlight Bar (Read Mode & Edit Mode, desktop right-click + mobile selection) */}
+      {selToolbar && (
+        <div
+          className="note-sel-toolbar"
+          role="toolbar"
+          aria-label="Highlight selected text"
+          style={{
+            top: `${selToolbar.top}px`,
+            left: `${selToolbar.left}px`
+          }}
+          onMouseDown={(e) => e.preventDefault()}
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          {HIGHLIGHT_COLORS.map((c) => {
+            const active = selToolbar.activeColor === c.value;
+            return (
+              <button
+                key={c.id}
+                type="button"
+                className={`note-sel-swatch${active ? ' is-active' : ''}`}
+                title={`Highlight ${c.label}`}
+                aria-label={`Highlight ${c.label}`}
+                onClick={() => applySelectionHighlight(c.value)}
+              >
+                <span style={{ background: c.swatch }} />
+              </button>
+            );
+          })}
+          {selToolbar.activeColor && (
+            <button
+              type="button"
+              className="note-sel-btn is-danger"
+              title="Remove highlight"
+              aria-label="Remove highlight"
+              onClick={() => applySelectionHighlight(null)}
+            >
+              <X size={15} />
+            </button>
+          )}
+          <div className="note-sel-sep" />
+          <button
+            type="button"
+            className="note-sel-btn"
+            title="Copy selected text"
+            aria-label="Copy selected text"
+            onClick={handleCopySelection}
+          >
+            <Copy size={15} />
+          </button>
+        </div>
+      )}
 
       {/* Highlight Color Picker Bar (appears above toolbar when active) */}
       {mode === 'edit' && editor && highlightPickerOpen && (
