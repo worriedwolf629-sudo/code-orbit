@@ -72,6 +72,22 @@ function hasSnippetNotes(snippet) {
   });
 }
 
+function isRichNotesDoc(doc) {
+  if (!doc || typeof doc !== 'object' || !Array.isArray(doc.content)) return false;
+  for (const node of doc.content) {
+    if (!node) continue;
+    if (node.type !== 'paragraph') return true;
+    if (Array.isArray(node.content)) {
+      for (const child of node.content) {
+        if (!child) continue;
+        if (child.type !== 'text' && child.type !== 'hardBreak') return true;
+        if (Array.isArray(child.marks) && child.marks.length > 0) return true;
+      }
+    }
+  }
+  return false;
+}
+
 function formatLastReviewed(iso) {
   if (!iso) return 'Not reviewed yet';
   try {
@@ -116,6 +132,8 @@ export default function CodeDetailModal({
   const { resolved: appTheme } = useAppTheme();
 
   const [activeTab, setActiveTab] = useState('code'); // 'code' | 'notes' | 'details'
+  const [notesStartMode, setNotesStartMode] = useState('read'); // 'read' | 'edit'
+  const [notesSyncRev, setNotesSyncRev] = useState(0);
   const [isEditing, setIsEditing] = useState(false);
   const [isCodeHidden, setIsCodeHidden] = useState(false);
   const [isFocusMode, setIsFocusMode] = useState(false);
@@ -159,6 +177,7 @@ export default function CodeDetailModal({
       setEditSpaceComplexity(snippet.space_complexity || '');
       setEditCommonMistake(snippet.common_mistake || '');
       setActiveTab('code');
+      setNotesStartMode('read');
       setIsEditing(false);
       setIsCodeHidden(false);
       setIsFocusMode(false);
@@ -243,7 +262,7 @@ export default function CodeDetailModal({
         snippet.subjectId
       );
       setEditNotes(fullText);
-      await onUpdateSnippet(updated);
+      await onUpdateSnippet(updated, { silent: true });
     },
     [snippet, onUpdateSnippet]
   );
@@ -370,14 +389,17 @@ export default function CodeDetailModal({
       .map((t) => t.trim())
       .filter(Boolean);
 
+    const hasRich = isRichNotesDoc(snippet.notes_json);
+    const notesChanged = !hasRich && editNotes.trim() !== (snippet.notes || '').trim();
+
     const updated = validateOrRepairSnippet(
       {
         ...snippet,
         title: editTitle.trim(),
         code: editCode,
         language: normalizeLanguage(editLanguage),
-        notes: snippet.notes_json ? snippet.notes || '' : editNotes.trim(),
-        notes_json: snippet.notes_json || null,
+        notes: hasRich ? snippet.notes || '' : editNotes.trim(),
+        notes_json: hasRich ? snippet.notes_json : notesChanged ? null : snippet.notes_json || null,
         chapter: editChapter.trim(),
         serialNumber: parseInt(editSerial, 10) || snippet.serialNumber,
         tags: parsedTags,
@@ -389,6 +411,9 @@ export default function CodeDetailModal({
       snippet.subjectId
     );
     onUpdateSnippet(updated);
+    if (!hasRich && notesChanged) {
+      setNotesSyncRev((r) => r + 1);
+    }
     setIsEditing(false);
     setDetectedBadge('');
     onShowToast?.('Saved');
@@ -408,6 +433,7 @@ export default function CodeDetailModal({
 
   const handleTabSwitch = (nextTab) => {
     if (nextTab === activeTab) return;
+    if (nextTab !== 'notes') setNotesStartMode('read');
     if (mainScrollRef.current) {
       tabScrollPosRef.current[activeTab] = mainScrollRef.current.scrollTop;
     }
@@ -812,7 +838,7 @@ export default function CodeDetailModal({
 
             <div>
               <label style={editLabelStyle}>Notes / explanation</label>
-              {snippet.notes_json ? (
+              {isRichNotesDoc(snippet.notes_json) ? (
                 <div
                   style={{
                     ...editInputStyle,
@@ -831,11 +857,12 @@ export default function CodeDetailModal({
                     className="cv-text-link"
                     style={{ padding: 0, minHeight: '32px' }}
                     onClick={() => {
+                      setNotesStartMode('edit');
                       setIsEditing(false);
                       handleTabSwitch('notes');
                     }}
                   >
-                    Open Notes tab
+                    Edit rich notes
                   </button>
                 </div>
               ) : (
@@ -1058,7 +1085,7 @@ export default function CodeDetailModal({
                           <section className="cv-note-section">
                             <Suspense fallback={<p className="cv-note-text">{snippet.notes}</p>}>
                               <RichNoteEditor
-                                key={`code-${snippet.id}`}
+                                key={`code-${snippet.id}-${notesSyncRev}`}
                                 embedded
                                 embeddedTitle="Explanation & Notes"
                                 note={snippetVirtualNote}
@@ -1093,13 +1120,13 @@ export default function CodeDetailModal({
                   {snippetVirtualNote && (
                     <Suspense fallback={<p className="cv-note-text">{snippet.notes || 'Loading Notes…'}</p>}>
                       <RichNoteEditor
-                        key={`notes-${snippet.id}`}
+                        key={`notes-${snippet.id}-${notesStartMode}-${notesSyncRev}`}
                         embedded
                         embeddedTitle="Explanation & Notes"
                         note={snippetVirtualNote}
                         subjectName={subject?.name || ''}
                         chapterName={snippet.chapter || ''}
-                        initialMode={hasSnippetNotes(snippet) ? 'read' : 'edit'}
+                        initialMode={hasSnippetNotes(snippet) ? notesStartMode : 'edit'}
                         onSaveNote={handleSaveRichSnippetNote}
                         onShowToast={onShowToast}
                       />

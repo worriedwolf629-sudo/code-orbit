@@ -200,13 +200,13 @@ export default function App() {
     }
   };
 
-  const handleUpdateSnippet = async (updatedSnippet) => {
+  const handleUpdateSnippet = async (updatedSnippet, opts = {}) => {
     try {
       await putSnippet(updatedSnippet, true);
       await reloadFromLocalDB();
       recordChangeAndCheckAutoBackup();
       setSelectedSnippet(updatedSnippet);
-      showToast('Updated');
+      if (!opts?.silent) showToast('Updated');
       triggerSync();
     } catch (err) {
       alert(`Update error: ${err.message}`);

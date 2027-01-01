@@ -167,6 +167,7 @@ export default function NoteEditor({
           updated_at: new Date().toISOString()
         };
         latestNoteRef.current = updated;
+        try { lastContentSigRef.current = JSON.stringify(docJson); } catch { /* ignore */ }
         await onSaveNote(updated);
         setSaveState('saved');
       } catch {
@@ -452,7 +453,9 @@ export default function NoteEditor({
         return false;
       }
     },
-    onUpdate({ editor: ed }) {
+    onUpdate({ editor: ed, transaction }) {
+      // Ignore Read Mode mount/normalization updates so opening a note or snippet never triggers a phantom save
+      if (!ed.isEditable || !transaction?.docChanged) return;
       scheduleSave(ed);
     }
   });
@@ -493,6 +496,33 @@ export default function NoteEditor({
     editor.setEditable(mode === 'edit');
     setSelToolbar(null);
   }, [editor, mode]);
+
+  // Keep Read Mode document updated if content changes externally (e.g. snippet Edit form or sync)
+  const lastContentSigRef = useRef('');
+  useEffect(() => {
+    if (!editor || editor.isDestroyed || mode !== 'read' || !note.contentJson) return;
+    let sig = '';
+    try {
+      sig = JSON.stringify(note.contentJson);
+    } catch {
+      return;
+    }
+    if (!lastContentSigRef.current) {
+      lastContentSigRef.current = sig;
+      return;
+    }
+    if (sig !== lastContentSigRef.current) {
+      lastContentSigRef.current = sig;
+      try {
+        const curSig = JSON.stringify(editor.getJSON());
+        if (curSig !== sig) {
+          editor.commands.setContent(note.contentJson, { emitUpdate: false });
+        }
+      } catch {
+        // ignore invalid external doc
+      }
+    }
+  }, [editor, mode, note.contentJson]);
 
   // Helper: map current DOM selection inside .note-prose to ProseMirror [from, to]
   const readDomSelectionInNote = useCallback(() => {
