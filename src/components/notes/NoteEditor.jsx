@@ -112,6 +112,8 @@ export default function NoteEditor({
   subjectName,
   chapterName,
   initialMode = 'read', // 'read' for existing, 'edit' for newly created
+  embedded = false,
+  embeddedTitle = 'Explanation & Notes',
   onBack,
   onSaveNote,
   onToggleStar,
@@ -773,8 +775,9 @@ export default function NoteEditor({
     el.style.height = `${el.scrollHeight}px`;
   }, [title, mode]);
 
-  // Restore last scroll position per note
+  // Restore last scroll position per note (full-page Notes view only)
   useEffect(() => {
+    if (embedded) return;
     const el = scrollRef.current;
     if (!el) return;
     try {
@@ -787,7 +790,7 @@ export default function NoteEditor({
     } catch {
       // ignore
     }
-  }, [note.id]);
+  }, [note.id, embedded]);
 
   // Flush save on unmount / visibility hidden
   useEffect(() => {
@@ -830,43 +833,52 @@ export default function NoteEditor({
       }
       if (e.key === 'Escape') {
         if (lightbox) {
+          e.stopPropagation();
           setLightbox(null);
           return;
         }
         if (pasteModalMode) {
+          e.stopPropagation();
           setPasteModalMode(null);
           return;
         }
         if (insertSheetOpen) {
+          e.stopPropagation();
           setInsertSheetOpen(false);
           return;
         }
         if (menuOpen) {
+          e.stopPropagation();
           setMenuOpen(false);
           return;
         }
         if (selToolbar) {
+          e.stopPropagation();
           setSelToolbar(null);
           return;
         }
-        handleClose();
+        if (!embedded) {
+          handleClose();
+        }
       }
     };
-    window.__codeorbitNotesBack = () => {
-      if (lightbox) { setLightbox(null); return true; }
-      if (pasteModalMode) { setPasteModalMode(null); return true; }
-      if (insertSheetOpen) { setInsertSheetOpen(false); return true; }
-      if (menuOpen) { setMenuOpen(false); return true; }
-      if (selToolbar) { setSelToolbar(null); return true; }
-      handleClose();
-      return true;
-    };
-    window.addEventListener('keydown', onKey);
+    if (!embedded) {
+      window.__codeorbitNotesBack = () => {
+        if (lightbox) { setLightbox(null); return true; }
+        if (pasteModalMode) { setPasteModalMode(null); return true; }
+        if (insertSheetOpen) { setInsertSheetOpen(false); return true; }
+        if (menuOpen) { setMenuOpen(false); return true; }
+        if (selToolbar) { setSelToolbar(null); return true; }
+        handleClose();
+        return true;
+      };
+    }
+    window.addEventListener('keydown', onKey, embedded);
     return () => {
-      window.removeEventListener('keydown', onKey);
-      if (window.__codeorbitNotesBack) delete window.__codeorbitNotesBack;
+      window.removeEventListener('keydown', onKey, embedded);
+      if (!embedded && window.__codeorbitNotesBack) delete window.__codeorbitNotesBack;
     };
-  }, [lightbox, pasteModalMode, insertSheetOpen, menuOpen, selToolbar, mode, handleUndoHighlight, handleClose]);
+  }, [lightbox, pasteModalMode, insertSheetOpen, menuOpen, selToolbar, mode, embedded, handleUndoHighlight, handleClose]);
 
   const handleTitleChange = (e) => {
     const val = e.target.value;
@@ -966,7 +978,7 @@ export default function NoteEditor({
         ? markdownToTiptapNodes(pasteText)
         : plainTextToTiptapNodes(pasteText);
     if (nodes.length) {
-      editor.chain().focus().insertContent(nodes).run();
+      editor.commands.insertContent(nodes);
       scheduleSave(editor);
       onShowToast?.(pasteModalMode === 'markdown' ? 'Markdown imported' : 'Plain text pasted');
     }
@@ -997,113 +1009,31 @@ export default function NoteEditor({
   });
 
   const pendingSync = getPendingNotesSyncCount();
+  const statusText = imageUploading
+    ? 'Saving image…'
+    : saveState === 'error'
+    ? 'Save failed'
+    : saveState === 'saving'
+    ? 'Saving…'
+    : saveState === 'unsaved'
+    ? 'Editing'
+    : !embedded && pendingSync > 0
+    ? `Pending (${pendingSync})`
+    : 'Saved';
 
-  return (
-    <div className="note-page">
-      {/* Hidden file picker for image uploads */}
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept="image/png,image/jpeg,image/webp,image/gif"
-        multiple
-        style={{ display: 'none' }}
-        onChange={(e) => {
-          const files = Array.from(e.target.files || []);
-          const target = pendingImagePosRef.current;
-          pendingImagePosRef.current = null;
-          if (files.length && editor) {
-            if (mode !== 'edit') setMode('edit');
-            insertImageFiles(editor, files, target);
-          }
-          e.target.value = '';
-        }}
-      />
-
-      {/* Top Navigation */}
-      <header className="note-topbar">
-        <div className="note-topbar-left">
-          <button
-            type="button"
-            className="notes-icon-btn"
-            onClick={handleClose}
-            aria-label="Back to chapter"
-          >
-            <ArrowLeft size={20} />
-          </button>
-          <span className="note-breadcrumb">
-            {subjectName} / {chapterName}
-          </span>
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '2px', flexShrink: 0 }}>
-          <span className="note-save-pill" style={saveState === 'error' ? { color: 'var(--danger)' } : undefined}>
-            {imageUploading
-              ? 'Saving image…'
-              : saveState === 'error'
-              ? 'Save failed'
-              : saveState === 'saving'
-              ? 'Saving…'
-              : saveState === 'unsaved'
-              ? 'Editing'
-              : pendingSync > 0
-              ? `Pending (${pendingSync})`
-              : 'Saved'}
-          </span>
-          <button
-            type="button"
-            className="notes-icon-btn"
-            onClick={() => onToggleStar(latestNoteRef.current)}
-            aria-label={note.is_starred ? 'Remove star' : 'Star for exam'}
-            title={note.is_starred ? 'Starred for exam' : 'Star for exam'}
-          >
-            <Star
-              size={19}
-              color={note.is_starred ? 'var(--bookmark)' : 'var(--text-body)'}
-              fill={note.is_starred ? 'var(--bookmark)' : 'none'}
-            />
-          </button>
-          <button
-            type="button"
-            className={`note-mode-btn${mode === 'edit' ? ' is-reading' : ''}`}
-            onClick={handleToggleMode}
-          >
-            {mode === 'edit' ? <Eye size={15} /> : <Edit3 size={15} />}
-            <span>{mode === 'edit' ? 'Done' : 'Edit'}</span>
-          </button>
-          <button
-            type="button"
-            className="notes-icon-btn"
-            onClick={() => setMenuOpen(true)}
-            aria-label="Note actions"
-          >
-            <MoreVertical size={19} />
-          </button>
-        </div>
-      </header>
-
-      {/* Scrollable Document Area */}
-      <div
-        ref={scrollRef}
-        className="note-scroll"
-        onScroll={(e) => {
-          if (selToolbar) setSelToolbar(null);
-          try {
-            localStorage.setItem(getScrollKey(note.id), String(Math.round(e.currentTarget.scrollTop)));
-          } catch {
-            // ignore
-          }
-        }}
-      >
-        <article
-          className={`note-article${mode === 'read' ? ' is-read-mode' : ''}`}
-          onClick={handleArticleClick}
-          onContextMenu={(e) => {
-            const info = readDomSelectionInNote();
-            if (!info) return;
-            e.preventDefault();
-            showSelectionToolbar({ x: e.clientX, y: e.clientY });
-          }}
-        >
+  const articleNode = (
+    <article
+      className={`note-article${embedded ? ' is-embedded' : ''}${mode === 'read' ? ' is-read-mode' : ''}`}
+      onClick={handleArticleClick}
+      onContextMenu={(e) => {
+        const info = readDomSelectionInNote();
+        if (!info) return;
+        e.preventDefault();
+        showSelectionToolbar({ x: e.clientX, y: e.clientY });
+      }}
+    >
+      {!embedded && (
+        <>
           {mode === 'edit' ? (
             <textarea
               ref={titleInputRef}
@@ -1130,12 +1060,135 @@ export default function NoteEditor({
               </>
             )}
           </div>
+        </>
+      )}
 
-          <NoteModeContext.Provider value={mode}>
-            <EditorContent editor={editor} />
-          </NoteModeContext.Provider>
-        </article>
-      </div>
+      <NoteModeContext.Provider value={mode}>
+        <EditorContent editor={editor} />
+      </NoteModeContext.Provider>
+    </article>
+  );
+
+  return (
+    <div className={embedded ? 'note-embedded' : 'note-page'}>
+      {/* Hidden file picker for image uploads */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/png,image/jpeg,image/webp,image/gif"
+        multiple
+        style={{ display: 'none' }}
+        onChange={(e) => {
+          const files = Array.from(e.target.files || []);
+          const target = pendingImagePosRef.current;
+          pendingImagePosRef.current = null;
+          if (files.length && editor) {
+            if (mode !== 'edit') setMode('edit');
+            insertImageFiles(editor, files, target);
+          }
+          e.target.value = '';
+        }}
+      />
+
+      {embedded ? (
+        <>
+          <div className="note-embedded-head">
+            <h2 className="cv-section-heading" style={{ margin: 0 }}>{embeddedTitle}</h2>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
+              <span className="note-save-pill" style={saveState === 'error' ? { color: 'var(--danger)' } : undefined}>
+                {statusText}
+              </span>
+              <button
+                type="button"
+                className={`note-mode-btn${mode === 'edit' ? ' is-reading' : ''}`}
+                onClick={handleToggleMode}
+              >
+                {mode === 'edit' ? <Eye size={14} /> : <Edit3 size={14} />}
+                <span>{mode === 'edit' ? 'Done' : 'Edit'}</span>
+              </button>
+              <button
+                type="button"
+                className="notes-icon-btn"
+                onClick={() => setMenuOpen(true)}
+                aria-label="Note actions"
+              >
+                <MoreVertical size={18} />
+              </button>
+            </div>
+          </div>
+          {articleNode}
+        </>
+      ) : (
+        <>
+          {/* Top Navigation */}
+          <header className="note-topbar">
+            <div className="note-topbar-left">
+              <button
+                type="button"
+                className="notes-icon-btn"
+                onClick={handleClose}
+                aria-label="Back to chapter"
+              >
+                <ArrowLeft size={20} />
+              </button>
+              <span className="note-breadcrumb">
+                {subjectName} / {chapterName}
+              </span>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '2px', flexShrink: 0 }}>
+              <span className="note-save-pill" style={saveState === 'error' ? { color: 'var(--danger)' } : undefined}>
+                {statusText}
+              </span>
+              <button
+                type="button"
+                className="notes-icon-btn"
+                onClick={() => onToggleStar(latestNoteRef.current)}
+                aria-label={note.is_starred ? 'Remove star' : 'Star for exam'}
+                title={note.is_starred ? 'Starred for exam' : 'Star for exam'}
+              >
+                <Star
+                  size={19}
+                  color={note.is_starred ? 'var(--bookmark)' : 'var(--text-body)'}
+                  fill={note.is_starred ? 'var(--bookmark)' : 'none'}
+                />
+              </button>
+              <button
+                type="button"
+                className={`note-mode-btn${mode === 'edit' ? ' is-reading' : ''}`}
+                onClick={handleToggleMode}
+              >
+                {mode === 'edit' ? <Eye size={15} /> : <Edit3 size={15} />}
+                <span>{mode === 'edit' ? 'Done' : 'Edit'}</span>
+              </button>
+              <button
+                type="button"
+                className="notes-icon-btn"
+                onClick={() => setMenuOpen(true)}
+                aria-label="Note actions"
+              >
+                <MoreVertical size={19} />
+              </button>
+            </div>
+          </header>
+
+          {/* Scrollable Document Area */}
+          <div
+            ref={scrollRef}
+            className="note-scroll"
+            onScroll={(e) => {
+              if (selToolbar) setSelToolbar(null);
+              try {
+                localStorage.setItem(getScrollKey(note.id), String(Math.round(e.currentTarget.scrollTop)));
+              } catch {
+                // ignore
+              }
+            }}
+          >
+            {articleNode}
+          </div>
+        </>
+      )}
 
       {/* Floating Selection Highlight Bar (Read Mode & Edit Mode, desktop right-click + mobile selection) */}
       {selToolbar && (
@@ -1192,10 +1245,10 @@ export default function NoteEditor({
       {/* Post-Highlight Floating Undo Chip (Read & Edit Mode) */}
       {hlUndoToast && (
         <div
-          className="note-hl-undo-chip"
+          className={`note-hl-undo-chip${embedded ? ' is-embedded' : ''}${embedded && mode === 'edit' ? ' is-editing' : ''}`}
           role="status"
           aria-live="polite"
-          style={mode === 'edit' ? { bottom: '68px' } : undefined}
+          style={!embedded && mode === 'edit' ? { bottom: '68px' } : undefined}
         >
           <span>{hlUndoToast.label}</span>
           <button
@@ -1222,7 +1275,7 @@ export default function NoteEditor({
 
       {/* Highlight Color Picker Bar (appears above toolbar when active) */}
       {mode === 'edit' && editor && highlightPickerOpen && (
-        <div className="note-highlight-bar" role="group" aria-label="Highlight color picker">
+        <div className={`note-highlight-bar${embedded ? ' is-embedded' : ''}`} role="group" aria-label="Highlight color picker">
           {HIGHLIGHT_COLORS.map((c) => {
             const active = editor.isActive('highlight', { color: c.value });
             return (
@@ -1260,7 +1313,7 @@ export default function NoteEditor({
 
       {/* Mobile & Desktop Sticky Formatting Toolbar (Edit Mode only, 44px touch targets) */}
       {mode === 'edit' && editor && (
-        <div className="note-editor-toolbar" role="toolbar" aria-label="Formatting toolbar">
+        <div className={`note-editor-toolbar${embedded ? ' is-embedded' : ''}`} role="toolbar" aria-label="Formatting toolbar">
           <button
             type="button"
             className="note-tb-btn"
@@ -1467,14 +1520,16 @@ export default function NoteEditor({
               </button>
             </div>
             <div style={{ overflowY: 'auto' }}>
-              <button
-                type="button"
-                className="notes-slash-item"
-                onClick={() => { onTogglePin(latestNoteRef.current); setMenuOpen(false); }}
-              >
-                <span className="notes-slash-icon"><Pin size={16} /></span>
-                <div>{note.is_pinned ? 'Unpin note' : 'Pin note to top'}</div>
-              </button>
+              {!embedded && onTogglePin && (
+                <button
+                  type="button"
+                  className="notes-slash-item"
+                  onClick={() => { onTogglePin(latestNoteRef.current); setMenuOpen(false); }}
+                >
+                  <span className="notes-slash-icon"><Pin size={16} /></span>
+                  <div>{note.is_pinned ? 'Unpin note' : 'Pin note to top'}</div>
+                </button>
+              )}
               <button
                 type="button"
                 className="notes-slash-item"
@@ -1525,28 +1580,32 @@ export default function NoteEditor({
                 <span className="notes-slash-icon"><Download size={16} /></span>
                 <div>Export note as .md</div>
               </button>
-              <button
-                type="button"
-                className="notes-slash-item"
-                onClick={() => { onDuplicateNote(latestNoteRef.current); setMenuOpen(false); }}
-              >
-                <span className="notes-slash-icon"><Copy size={16} /></span>
-                <div>Duplicate note</div>
-              </button>
-              <button
-                type="button"
-                className="notes-slash-item"
-                style={{ color: 'var(--danger)' }}
-                onClick={() => {
-                  setMenuOpen(false);
-                  if (window.confirm(`Move "${title}" to Trash?`)) {
-                    onDeleteNote(note.id);
-                  }
-                }}
-              >
-                <span className="notes-slash-icon" style={{ color: 'var(--danger)' }}><Trash2 size={16} /></span>
-                <div>Move to Trash</div>
-              </button>
+              {!embedded && onDuplicateNote && (
+                <button
+                  type="button"
+                  className="notes-slash-item"
+                  onClick={() => { onDuplicateNote(latestNoteRef.current); setMenuOpen(false); }}
+                >
+                  <span className="notes-slash-icon"><Copy size={16} /></span>
+                  <div>Duplicate note</div>
+                </button>
+              )}
+              {!embedded && onDeleteNote && (
+                <button
+                  type="button"
+                  className="notes-slash-item"
+                  style={{ color: 'var(--danger)' }}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    if (window.confirm(`Move "${title}" to Trash?`)) {
+                      onDeleteNote(note.id);
+                    }
+                  }}
+                >
+                  <span className="notes-slash-icon" style={{ color: 'var(--danger)' }}><Trash2 size={16} /></span>
+                  <div>Move to Trash</div>
+                </button>
+              )}
             </div>
           </div>
         </div>

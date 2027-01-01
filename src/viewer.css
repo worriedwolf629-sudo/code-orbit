@@ -488,7 +488,7 @@
 .cv-pane {
   width: 100%;
   margin: 0;
-  padding: 18px 16px calc(96px + env(safe-area-inset-bottom, 0px));
+  padding: 18px 16px calc(156px + env(safe-area-inset-bottom, 0px));
   display: flex;
   flex-direction: column;
   gap: 18px;

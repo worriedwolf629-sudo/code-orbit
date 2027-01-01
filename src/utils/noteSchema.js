@@ -95,6 +95,48 @@ export function extractPlainTextFromDoc(doc, maxLen = 180) {
   return text.length > maxLen ? `${text.slice(0, maxLen).trim()}…` : text;
 }
 
+/**
+ * Extracts full plain text from a Tiptap JSON document without truncation
+ * so snippet.notes stays searchable, exportable, and backup-safe.
+ */
+export function extractFullNoteTextFromDoc(doc) {
+  if (!doc || typeof doc !== 'object') return '';
+  const blockTexts = [];
+  const collectInline = (node) => {
+    if (!node) return '';
+    if (typeof node.text === 'string') return node.text;
+    if (node.type === 'mathInline' || node.type === 'mathBlock') {
+      return node.attrs?.latex || '';
+    }
+    if (node.type === 'noteImage') {
+      return node.attrs?.caption ? `[Image: ${node.attrs.caption}]` : '[Image]';
+    }
+    if (node.type === 'diagramPlaceholder') return '[Diagram]';
+    if (node.type === 'mermaidBlock') return node.attrs?.source ? `[Diagram]\n${node.attrs.source}` : '[Mermaid diagram]';
+    if (node.type === 'hardBreak') return '\n';
+    if (Array.isArray(node.content)) return node.content.map(collectInline).join('');
+    return '';
+  };
+  const walkBlock = (node) => {
+    if (!node) return;
+    if (node.type === 'paragraph' || node.type === 'heading' || node.type === 'codeBlock') {
+      const t = collectInline(node).trim();
+      if (t) blockTexts.push(t);
+      return;
+    }
+    if (node.type === 'mathBlock' || node.type === 'noteImage' || node.type === 'mermaidBlock' || node.type === 'diagramPlaceholder') {
+      const t = collectInline(node).trim();
+      if (t) blockTexts.push(t);
+      return;
+    }
+    if (Array.isArray(node.content)) {
+      for (const child of node.content) walkBlock(child);
+    }
+  };
+  walkBlock(doc);
+  return blockTexts.join('\n').trim();
+}
+
 export function collectAttachmentIdsFromDoc(doc) {
   const ids = new Set();
   const walk = (node) => {

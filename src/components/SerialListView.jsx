@@ -8,6 +8,7 @@ import {
   ArrowUpDown,
   Star,
   Trash2,
+  Pencil,
   FolderPlus,
   SlidersHorizontal,
   MoreVertical,
@@ -353,6 +354,7 @@ export default function SerialListView({
   onAddNewSnippet,
   onAddSnippetInChapter,
   onCreateChapter,
+  onRenameChapter,
   onDeleteChapter,
   onMoveSnippet,
   onDeleteSnippet,
@@ -367,6 +369,7 @@ export default function SerialListView({
   const [isReorderMode, setIsReorderMode] = useState(false);
   const [showAddChapter, setShowAddChapter] = useState(false);
   const [newChapterName, setNewChapterName] = useState('');
+  const [renameChapter, setRenameChapter] = useState(null); // { oldName, value }
   const [openChapters, setOpenChapters] = useState(loadOpenChapters);
   const [ctxMenu, setCtxMenu] = useState(null);
 
@@ -523,6 +526,17 @@ export default function SerialListView({
             onAddSnippetInChapter?.(group.name);
           }
         },
+        ...(onRenameChapter
+          ? [
+              {
+                label: 'Rename chapter',
+                icon: Pencil,
+                onClick: () => {
+                  setRenameChapter({ oldName: group.name, value: group.name });
+                }
+              }
+            ]
+          : []),
         ...(onDeleteChapter
           ? [
               {
@@ -1145,6 +1159,102 @@ export default function SerialListView({
       )}
 
       <ContextMenu state={ctxMenu} onClose={() => setCtxMenu(null)} />
+
+      {/* Rename Chapter Dialog */}
+      {renameChapter && (
+        <div
+          className="filter-sheet-backdrop modal-overlay"
+          onClick={() => setRenameChapter(null)}
+        >
+          <form
+            className="filter-sheet-card"
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={(e) => {
+              e.preventDefault();
+              const nextName = renameChapter.value.trim();
+              if (!nextName || !onRenameChapter) {
+                setRenameChapter(null);
+                return;
+              }
+              const oldKey = `${subject.id}::${renameChapter.oldName}`;
+              const wasOpen = Boolean(openChapters[oldKey]);
+              setChapterOpen(nextName, wasOpen);
+              onRenameChapter(subject.id, renameChapter.oldName, nextName);
+              setRenameChapter(null);
+            }}
+          >
+            <div className="rs-grab-handle" />
+            <div className="rs-header">
+              <span className="rs-title">Rename chapter</span>
+              <button
+                type="button"
+                className="rs-close-btn"
+                aria-label="Close rename dialog"
+                onClick={() => setRenameChapter(null)}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="rs-body" style={{ gap: '12px' }}>
+              <input
+                type="text"
+                autoFocus
+                required
+                value={renameChapter.value}
+                onChange={(e) =>
+                  setRenameChapter((prev) => (prev ? { ...prev, value: e.target.value } : null))
+                }
+                placeholder="Chapter name, e.g. Chapter 2"
+                style={{
+                  width: '100%',
+                  minHeight: '44px',
+                  padding: '10px 12px',
+                  background: 'var(--bg-base)',
+                  border: '1px solid var(--border)',
+                  borderRadius: '10px',
+                  color: 'var(--text-primary)',
+                  fontSize: '14px',
+                  outline: 'none'
+                }}
+              />
+              <div style={{ display: 'flex', gap: '8px' }}>
+                <button
+                  type="button"
+                  onClick={() => setRenameChapter(null)}
+                  style={{
+                    flex: '0 0 auto',
+                    minHeight: '44px',
+                    padding: '0 16px',
+                    borderRadius: '10px',
+                    background: 'transparent',
+                    border: '1px solid var(--border)',
+                    color: 'var(--text-body)',
+                    fontSize: '13px',
+                    fontWeight: 500
+                  }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={!renameChapter.value.trim()}
+                  style={{
+                    flex: 1,
+                    minHeight: '44px',
+                    borderRadius: '10px',
+                    background: 'var(--accent)',
+                    color: 'var(--accent-text)',
+                    fontSize: '13.5px',
+                    fontWeight: 600
+                  }}
+                >
+                  Save
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

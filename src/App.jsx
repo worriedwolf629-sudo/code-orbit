@@ -316,6 +316,46 @@ export default function App() {
     triggerSync();
   };
 
+  const handleRenameChapter = async (subjectId, oldName, newName) => {
+    const trimmed = String(newName || '').trim();
+    const oldTrimmed = String(oldName || '').trim();
+    if (!trimmed || !oldTrimmed || trimmed === oldTrimmed) return;
+    const sub = subjects.find((s) => s.id === subjectId);
+    if (!sub) return;
+    const oldKey = oldTrimmed.toLowerCase();
+    const newKey = trimmed.toLowerCase();
+    const existing = Array.isArray(sub.chapters) ? sub.chapters : [];
+
+    // Block colliding with a different existing chapter name
+    if (
+      newKey !== oldKey &&
+      existing.some((c) => c.trim().toLowerCase() === newKey)
+    ) {
+      showToast(`"${trimmed}" already exists`);
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const hadInSubject = existing.some((c) => c.trim().toLowerCase() === oldKey);
+    const nextChapters = hadInSubject
+      ? existing.map((c) => (c.trim().toLowerCase() === oldKey ? trimmed : c))
+      : [...existing, trimmed];
+
+    await putSubject({ ...sub, chapters: nextChapters, updated_at: now }, true);
+
+    const affected = snippets.filter(
+      (s) => s.subjectId === subjectId && (s.chapter || '').trim().toLowerCase() === oldKey
+    );
+    for (const snip of affected) {
+      await putSnippet({ ...snip, chapter: trimmed, updated_at: now }, true);
+    }
+
+    await reloadFromLocalDB();
+    recordChangeAndCheckAutoBackup();
+    showToast(`Renamed to "${trimmed}"`);
+    triggerSync();
+  };
+
   // Subject Handlers
   const handleCreateSubject = async (newSubject) => {
     try {
@@ -441,6 +481,7 @@ export default function App() {
               setIsNewSnippetModalOpen(true);
             }}
             onCreateChapter={handleCreateChapter}
+            onRenameChapter={handleRenameChapter}
             onDeleteChapter={handleDeleteChapter}
             onMoveSnippet={handleMoveSnippet}
             onDeleteSnippet={handleDeleteSnippet}

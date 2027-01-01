@@ -830,7 +830,7 @@ def make_handler(state):
             if path == "/api/local-sync/health":
                 self._send_json(
                     200,
-                    {"ok": True, "app": "codeorbit", "version": "2.1.4"},
+                    {"ok": True, "app": "codeorbit", "version": "2.1.5"},
                 )
                 return
 

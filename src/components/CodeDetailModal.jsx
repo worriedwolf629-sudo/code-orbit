@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback, Suspense, lazy } from 'react';
 import {
   ArrowLeft,
   Star,
@@ -35,6 +35,42 @@ import { CodeSurface, formatDisplayLanguage } from './CodeBlock';
 import ReadingSettingsSheet from './ReadingSettingsSheet';
 import CodeEditor from './CodeEditor';
 import DarkSelect from './DarkSelect';
+import { extractFullNoteTextFromDoc } from '../utils/noteSchema';
+import { plainTextToTiptapNodes } from '../utils/notePaste';
+import '../notes.css';
+
+const RichNoteEditor = lazy(() => import('./notes/NoteEditor'));
+
+function buildSnippetVirtualNote(snippet) {
+  let contentJson = snippet?.notes_json;
+  if (!contentJson || typeof contentJson !== 'object' || contentJson.type !== 'doc') {
+    const rawText = String(snippet?.notes || '').trim();
+    const nodes = rawText ? plainTextToTiptapNodes(rawText) : [];
+    contentJson = {
+      type: 'doc',
+      content: nodes.length ? nodes : [{ type: 'paragraph' }]
+    };
+  }
+  return {
+    id: `snippet-${snippet.id}`,
+    title: snippet.title || 'Snippet Notes',
+    contentJson,
+    is_starred: Boolean(snippet.is_starred),
+    is_pinned: false,
+    updated_at: snippet.updated_at || new Date().toISOString()
+  };
+}
+
+function hasSnippetNotes(snippet) {
+  if (snippet?.notes && snippet.notes.trim().length > 0) return true;
+  const content = snippet?.notes_json?.content;
+  if (!Array.isArray(content) || content.length === 0) return false;
+  return content.some((node) => {
+    if (!node) return false;
+    if (node.type !== 'paragraph') return true;
+    return Array.isArray(node.content) && node.content.length > 0;
+  });
+}
 
 function formatLastReviewed(iso) {
   if (!iso) return 'Not reviewed yet';
@@ -187,6 +223,31 @@ export default function CodeDetailModal({
     return parts.join(' · ');
   }, [snippet, langDisplay, lineCount]);
 
+  const snippetVirtualNote = useMemo(
+    () => (snippet ? buildSnippetVirtualNote(snippet) : null),
+    [snippet]
+  );
+
+  const handleSaveRichSnippetNote = useCallback(
+    async (updatedNote) => {
+      if (!snippet) return;
+      const docJson = updatedNote.contentJson;
+      const fullText = extractFullNoteTextFromDoc(docJson);
+      const updated = validateOrRepairSnippet(
+        {
+          ...snippet,
+          notes: fullText,
+          notes_json: docJson,
+          updated_at: new Date().toISOString()
+        },
+        snippet.subjectId
+      );
+      setEditNotes(fullText);
+      await onUpdateSnippet(updated);
+    },
+    [snippet, onUpdateSnippet]
+  );
+
   if (!snippet) return null;
 
   const editSizeCheck = checkSnippetSize(editCode);
@@ -315,7 +376,8 @@ export default function CodeDetailModal({
         title: editTitle.trim(),
         code: editCode,
         language: normalizeLanguage(editLanguage),
-        notes: editNotes.trim(),
+        notes: snippet.notes_json ? snippet.notes || '' : editNotes.trim(),
+        notes_json: snippet.notes_json || null,
         chapter: editChapter.trim(),
         serialNumber: parseInt(editSerial, 10) || snippet.serialNumber,
         tags: parsedTags,
@@ -750,13 +812,41 @@ export default function CodeDetailModal({
 
             <div>
               <label style={editLabelStyle}>Notes / explanation</label>
-              <textarea
-                rows={4}
-                value={editNotes}
-                onChange={(e) => setEditNotes(e.target.value)}
-                placeholder="Algorithm explanation, edge cases, key takeaways..."
-                style={{ ...editInputStyle, resize: 'vertical' }}
-              />
+              {snippet.notes_json ? (
+                <div
+                  style={{
+                    ...editInputStyle,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '10px',
+                    flexWrap: 'wrap'
+                  }}
+                >
+                  <span style={{ fontSize: '13px', color: 'var(--text-body)' }}>
+                    Rich notes saved (highlights, formatting, tables &amp; diagrams preserved).
+                  </span>
+                  <button
+                    type="button"
+                    className="cv-text-link"
+                    style={{ padding: 0, minHeight: '32px' }}
+                    onClick={() => {
+                      setIsEditing(false);
+                      handleTabSwitch('notes');
+                    }}
+                  >
+                    Open Notes tab
+                  </button>
+                </div>
+              ) : (
+                <textarea
+                  rows={4}
+                  value={editNotes}
+                  onChange={(e) => setEditNotes(e.target.value)}
+                  placeholder="Algorithm explanation, edge cases, key takeaways..."
+                  style={{ ...editInputStyle, resize: 'vertical' }}
+                />
+              )}
             </div>
           </div>
         </main>
@@ -956,7 +1046,7 @@ export default function CodeDetailModal({
                       scrollRef={codeHorizRef}
                       padBottom={!snippet.notes && !snippet.common_mistake}
                     />
-                    {(snippet.notes || snippet.common_mistake) && (
+                    {(hasSnippetNotes(snippet) || snippet.common_mistake) && (
                       <div
                         className="cv-pane"
                         style={{
@@ -964,10 +1054,21 @@ export default function CodeDetailModal({
                           borderTop: '1px solid var(--border)'
                         }}
                       >
-                        {snippet.notes && (
+                        {hasSnippetNotes(snippet) && snippetVirtualNote && (
                           <section className="cv-note-section">
-                            <h2 className="cv-section-heading">Explanation & Notes</h2>
-                            <p className="cv-note-text">{snippet.notes}</p>
+                            <Suspense fallback={<p className="cv-note-text">{snippet.notes}</p>}>
+                              <RichNoteEditor
+                                key={`code-${snippet.id}`}
+                                embedded
+                                embeddedTitle="Explanation & Notes"
+                                note={snippetVirtualNote}
+                                subjectName={subject?.name || ''}
+                                chapterName={snippet.chapter || ''}
+                                initialMode="read"
+                                onSaveNote={handleSaveRichSnippetNote}
+                                onShowToast={onShowToast}
+                              />
+                            </Suspense>
                           </section>
                         )}
                         {snippet.common_mistake && (
@@ -988,19 +1089,23 @@ export default function CodeDetailModal({
 
             {activeTab === 'notes' && (
               <div className="cv-pane">
-                {snippet.notes ? (
-                  <section className="cv-note-section">
-                    <h2 className="cv-section-heading">Explanation & Notes</h2>
-                    <p className="cv-note-text">{snippet.notes}</p>
-                  </section>
-                ) : (
-                  <div className="cv-empty-pane">
-                    <p>No notes added yet.</p>
-                    <button type="button" className="cv-text-link" onClick={handleOpenEdit}>
-                      Add notes
-                    </button>
-                  </div>
-                )}
+                <section className="cv-note-section">
+                  {snippetVirtualNote && (
+                    <Suspense fallback={<p className="cv-note-text">{snippet.notes || 'Loading Notes…'}</p>}>
+                      <RichNoteEditor
+                        key={`notes-${snippet.id}`}
+                        embedded
+                        embeddedTitle="Explanation & Notes"
+                        note={snippetVirtualNote}
+                        subjectName={subject?.name || ''}
+                        chapterName={snippet.chapter || ''}
+                        initialMode={hasSnippetNotes(snippet) ? 'read' : 'edit'}
+                        onSaveNote={handleSaveRichSnippetNote}
+                        onShowToast={onShowToast}
+                      />
+                    </Suspense>
+                  )}
+                </section>
 
                 {snippet.common_mistake && (
                   <section className="cv-trap-box">
